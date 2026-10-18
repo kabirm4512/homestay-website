@@ -43,3 +43,13 @@ export function distanceText(d: PlaceDistance): string {
   const parts = [d.km !== null ? `${d.km} km` : null, d.driveTime].filter(Boolean);
   return parts.join(', ');
 }
+
+/**
+ * Which way each room faces (owner's facts). Room numbers map to website room types via
+ * PHYSICAL_TO_CATEGORY_MAP. TODO(Rahul): the Premium suites 201–203 — which view?
+ */
+export const ROOM_VIEWS: { rooms: string[]; faces: string }[] = [
+  { rooms: ['101', '102'], faces: 'Kanchenjunga' },
+  { rooms: ['103'], faces: 'the valley' },
+  { rooms: ['104'], faces: 'the forest' },
+];

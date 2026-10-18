@@ -1,7 +1,7 @@
 import type { Room, SiteInfo } from '@/types';
 import type { PublicSiteData } from '@/lib/server/public-site';
 import { PHYSICAL_TO_CATEGORY_MAP } from '@/lib/tariff-calculator';
-import { DISTANCES, ALTITUDE_FT, knownDistances, distanceText } from './location-facts';
+import { DISTANCES, ALTITUDE_FT, ROOM_VIEWS, knownDistances, distanceText } from './location-facts';
 import { roomRateFacts, siteRateRange, inr, gstSuffix } from './rate-facts';
 
 /**
@@ -39,6 +39,17 @@ function roomForNumber(rooms: Room[], roomNumber: string): Room | undefined {
   return rooms.find((r) => r.id === cat);
 }
 
+function roomList(numbers: string[]): string {
+  return numbers.length === 1 ? `Room ${numbers[0]}` : `Rooms ${numbers.slice(0, -1).join(', ')} and ${numbers[numbers.length - 1]}`;
+}
+
+/** "Rooms 101 and 102 face Kanchenjunga" for a room type, or null when its view is not on record. */
+export function roomViewSentence(room: Pick<Room, 'id'>): string | null {
+  const v = ROOM_VIEWS.find((x) => x.rooms.some((n) => PHYSICAL_TO_CATEGORY_MAP[`room-${n}`] === room.id));
+  if (!v) return null;
+  return `${roomList(v.rooms)} ${v.rooms.length === 1 ? 'faces' : 'face'} ${v.faces}.`;
+}
+
 function policy(site: SiteInfo, pattern: RegExp): string | null {
   const p = (site.policies || []).find((x) => pattern.test(x.title));
   return p?.desc?.trim() || null;
@@ -68,20 +79,19 @@ export function buildFaqs(data: Pick<PublicSiteData, 'rooms' | 'siteInfo' | 'tar
       .join('; ')}.`,
   });
 
-  // Views — room numbers and view directions are the owner's facts; names come from the rooms.
-  const kanchenjunga = roomForNumber(rooms, '101');
-  const valley = roomForNumber(rooms, '103');
-  const forest = roomForNumber(rooms, '104');
+  // Views — room numbers and view directions are the owner's facts (ROOM_VIEWS); names come from the rooms.
+  const [kv, ...otherViews] = ROOM_VIEWS;
+  const kanchenjunga = roomForNumber(rooms, kv.rooms[0]);
   if (kanchenjunga) {
-    const others = [
-      valley ? `Room 103 (${valley.name}) looks out over the valley` : null,
-      forest ? `Room 104 (${forest.name}) faces the forest` : null,
-    ].filter(Boolean);
+    const others = otherViews
+      .map((v) => ({ v, room: roomForNumber(rooms, v.rooms[0]) }))
+      .filter((x) => x.room)
+      .map(({ v, room }) => `${roomList(v.rooms)} (${room!.name}) ${v.rooms.length === 1 ? 'faces' : 'face'} ${v.faces}`);
     faqs.push({
       id: 'kanchenjunga-view',
       question: `Which rooms at ${name} have a Kanchenjunga view?`,
-      answer: `Rooms 101 and 102 (${kanchenjunga.name}) face Kanchenjunga, and each has a private balcony.`,
-      detail: others.length ? `${others.join(', and ')}. Every room has a private balcony.` : 'Every room has a private balcony.',
+      answer: `${roomList(kv.rooms)} (${kanchenjunga.name}) face ${kv.faces}, and each has a private balcony.`,
+      detail: others.length ? `${others.join('; ')}. Every room has a private balcony.` : 'Every room has a private balcony.',
     });
   }
 

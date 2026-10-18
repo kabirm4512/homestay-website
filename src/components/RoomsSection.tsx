@@ -409,7 +409,7 @@ export default function RoomsSection({
                   <div>
                     {/* Title & Tagline */}
                     <h3 className="text-xl sm:text-2xl font-bold text-[#142820] font-serif mb-1 group-hover:text-[#C85A32] transition-colors">
-                      {room.name}
+                      {room.slug ? <a href={`/rooms/${room.slug}`}>{room.name}</a> : room.name}
                     </h3>
                     {room.tagline && (
                       <p className="text-xs sm:text-sm text-[#5C6D66] font-medium mb-4">
