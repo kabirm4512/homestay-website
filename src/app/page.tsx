@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import HomePage from '@/components/HomePage';
 import FaqSection from '@/components/FaqSection';
+import JsonLd from '@/components/seo/JsonLd';
 import { buildFaqs } from '@/lib/seo/faq';
+import { faqPageNode, graph, lodgingBusinessNode, websiteNode } from '@/lib/seo/jsonld';
 import { getPublicSiteData } from '@/lib/server/public-site';
 import { OG_IMAGE } from '@/lib/seo/og';
 
@@ -32,10 +34,18 @@ export default async function Page() {
   const data = await getPublicSiteData();
   const { rooms, heroSlides, aboutData, siteInfo, reviews } = data;
   const faqs = buildFaqs(data);
+  const structuredData = graph(
+    websiteNode(siteInfo),
+    lodgingBusinessNode(data),
+    ...(faqs.length ? [faqPageNode(faqs, '/')] : [])
+  );
   return (
-    <HomePage
-      initialContent={{ rooms, heroSlides, aboutData, siteInfo, reviews }}
-      faqSection={<FaqSection faqs={faqs} />}
-    />
+    <>
+      <JsonLd data={structuredData} />
+      <HomePage
+        initialContent={{ rooms, heroSlides, aboutData, siteInfo, reviews }}
+        faqSection={<FaqSection faqs={faqs} />}
+      />
+    </>
   );
 }
