@@ -1,9 +1,30 @@
+import type { Metadata } from 'next';
 import HomePage from '@/components/HomePage';
 import { getPublicSiteData } from '@/lib/server/public-site';
+import { OG_IMAGE } from '@/lib/seo/og';
 
 // Rendered on the server from the backend and regenerated at most every 5 minutes, so
 // crawlers get the live rooms, prices and site details in the HTML (not after a fetch).
 export const revalidate = 300;
+
+const TITLE = 'Savera Homestay Darjeeling | Kanchenjunga View Rooms';
+const DESCRIPTION =
+  'Savera Homestay on Hill Cart Road, West Point, Darjeeling: 7 rooms with private balconies, Kanchenjunga-view rooms, home-cooked meals and breakfast plans, 2.2 km from Mall Road.';
+
+export const metadata: Metadata = {
+  title: TITLE,
+  description: DESCRIPTION,
+  alternates: { canonical: '/' },
+  openGraph: {
+    title: TITLE,
+    description: DESCRIPTION,
+    url: '/',
+    siteName: 'Savera Homestay',
+    locale: 'en_IN',
+    type: 'website',
+    images: [OG_IMAGE],
+  },
+};
 
 export default async function Page() {
   const data = await getPublicSiteData();

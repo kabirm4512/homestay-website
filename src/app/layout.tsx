@@ -5,6 +5,8 @@ import './globals.css';
 import { CRMProvider } from '@/context/CRMContext';
 import PWARegister from '@/components/pwa/PWARegister';
 import ToastHost from '@/components/ToastHost';
+import { SITE_URL } from '@/lib/site-url';
+import { OG_IMAGE } from '@/lib/seo/og';
 
 // Self-hosted variable fonts (OFL-1.1, see src/app/fonts): no build-time or runtime call to Google.
 const playfair = localFont({
@@ -36,31 +38,25 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'Savera Homestay - Boutique Mountain Retreat | Darjeeling',
-  description: 'Luxury 7-room boutique mountain homestay in Darjeeling with private balconies, panoramic Himalayan views, in-room digital concierge, and authentic mountain hospitality.',
-  metadataBase: new URL('https://saverahomestay.in'),
+  metadataBase: new URL(SITE_URL),
+  title: 'Savera Homestay Darjeeling | Kanchenjunga View Rooms',
+  description:
+    'Savera Homestay on Hill Cart Road, West Point, Darjeeling: 7 rooms with private balconies, Kanchenjunga-view rooms, home-cooked meals and breakfast plans, 2.2 km from Mall Road.',
+  applicationName: 'Savera Homestay',
   manifest: '/manifest.json',
   appleWebApp: {
     capable: true,
     statusBarStyle: 'default',
     title: 'Savera Homestay',
   },
-  keywords: ['Savera Homestay', 'Darjeeling homestay', 'boutique mountain homestay', 'Hill Cart Road Darjeeling', 'in-room digital concierge', 'Wizz Holidays partner homestay'],
   openGraph: {
-    title: 'Savera Homestay - Boutique Mountain Retreat | Darjeeling',
-    description: 'An intimate mountain sanctuary in Darjeeling with handcrafted suites, private balconies, and majestic Himalayan views.',
-    url: 'https://saverahomestay.in',
     siteName: 'Savera Homestay',
-    images: [
-      {
-        url: '/images/hero/hero-room-1.jpg',
-        width: 1200,
-        height: 630,
-        alt: 'Savera Homestay Darjeeling',
-      },
-    ],
-    locale: 'en_US',
+    locale: 'en_IN',
     type: 'website',
+    images: [OG_IMAGE],
+  },
+  twitter: {
+    card: 'summary_large_image',
   },
 };
 
@@ -70,7 +66,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`scroll-smooth ${playfair.variable} ${outfit.variable} ${inter.variable}`}>
+    <html lang="en-IN" className={`scroll-smooth ${playfair.variable} ${outfit.variable} ${inter.variable}`}>
       <head>
         <Script
           strategy="afterInteractive"
