@@ -43,7 +43,7 @@ export default function Footer({ siteInfo }: FooterProps) {
             </h4>
             <ul className="space-y-2 text-sm text-gray-300/80">
               <li>
-                <a href="#rooms" className="hover:text-[#C5A059] transition-colors">
+                <a href="/#rooms" className="hover:text-[#C5A059] transition-colors">
                   Suites &amp; Tariffs
                 </a>
               </li>
@@ -53,12 +53,12 @@ export default function Footer({ siteInfo }: FooterProps) {
                 </a>
               </li>
               <li>
-                <a href="#travel-rentals" className="hover:text-[#C5A059] transition-colors">
+                <a href="/#travel-rentals" className="hover:text-[#C5A059] transition-colors">
                   Mountain Transfers &amp; Rentals
                 </a>
               </li>
               <li>
-                <a href="#about" className="hover:text-[#C5A059] transition-colors">
+                <a href="/#about" className="hover:text-[#C5A059] transition-colors">
                   The Homestay Story
                 </a>
               </li>
