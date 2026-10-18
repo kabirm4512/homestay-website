@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { AboutSectionData, AboutImageItem } from '@/types';
+import Photo from './Photo';
+import { describePhoto } from '@/lib/photos';
 import {
   Mountain,
   Utensils,
@@ -182,10 +184,10 @@ export default function AboutSection({ data }: AboutSectionProps) {
                   onClick={() => openLightbox(0)}
                   className="group relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-md hover:shadow-2xl transition-all duration-500 cursor-pointer border border-sand-200/90 bg-sand-100"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Photo
                     src={normalizedImages[0].src}
-                    alt={normalizedImages[0].alt}
+                    alt={describePhoto(normalizedImages[0].src) || normalizedImages[0].alt}
+                    loading="lazy"
                     className="w-full h-64 sm:h-76 lg:h-80 object-cover object-top sm:object-center group-hover:scale-105 transition-transform duration-700 ease-out"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-forest-950/80 via-forest-950/20 to-transparent opacity-85 group-hover:opacity-95 transition-opacity duration-300" />
@@ -213,10 +215,10 @@ export default function AboutSection({ data }: AboutSectionProps) {
                   onClick={() => openLightbox(1)}
                   className="group relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-md hover:shadow-2xl transition-all duration-500 cursor-pointer border border-sand-200/90 bg-sand-100"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Photo
                     src={normalizedImages[1].src}
-                    alt={normalizedImages[1].alt}
+                    alt={describePhoto(normalizedImages[1].src) || normalizedImages[1].alt}
+                    loading="lazy"
                     className="w-full h-44 sm:h-52 lg:h-56 object-cover object-center group-hover:scale-105 transition-transform duration-700 ease-out"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-forest-950/80 via-forest-950/20 to-transparent opacity-85 group-hover:opacity-95 transition-opacity duration-300" />
@@ -247,10 +249,10 @@ export default function AboutSection({ data }: AboutSectionProps) {
                   onClick={() => openLightbox(2)}
                   className="group relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-md hover:shadow-2xl transition-all duration-500 cursor-pointer border border-sand-200/90 bg-sand-100"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Photo
                     src={normalizedImages[2].src}
-                    alt={normalizedImages[2].alt}
+                    alt={describePhoto(normalizedImages[2].src) || normalizedImages[2].alt}
+                    loading="lazy"
                     className="w-full h-44 sm:h-52 lg:h-56 object-cover object-center group-hover:scale-105 transition-transform duration-700 ease-out"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-forest-950/80 via-forest-950/20 to-transparent opacity-85 group-hover:opacity-95 transition-opacity duration-300" />
@@ -278,10 +280,10 @@ export default function AboutSection({ data }: AboutSectionProps) {
                   onClick={() => openLightbox(3)}
                   className="group relative rounded-2xl sm:rounded-3xl overflow-hidden shadow-md hover:shadow-2xl transition-all duration-500 cursor-pointer border border-sand-200/90 bg-sand-100"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Photo
                     src={normalizedImages[3].src}
-                    alt={normalizedImages[3].alt}
+                    alt={describePhoto(normalizedImages[3].src) || normalizedImages[3].alt}
+                    loading="lazy"
                     className="w-full h-64 sm:h-76 lg:h-80 object-cover object-center group-hover:scale-105 transition-transform duration-700 ease-out"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-forest-950/80 via-forest-950/20 to-transparent opacity-85 group-hover:opacity-95 transition-opacity duration-300" />
@@ -397,10 +399,9 @@ export default function AboutSection({ data }: AboutSectionProps) {
 
             {/* Image */}
             <div className="relative max-h-[75vh] sm:max-h-[80vh] flex flex-col items-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
+              <Photo
                 src={normalizedImages[lightboxIndex].src}
-                alt={normalizedImages[lightboxIndex].alt}
+                alt={describePhoto(normalizedImages[lightboxIndex].src) || normalizedImages[lightboxIndex].alt}
                 className="max-h-[72vh] sm:max-h-[78vh] w-auto max-w-full object-contain rounded-2xl shadow-2xl border border-white/10"
               />
             </div>

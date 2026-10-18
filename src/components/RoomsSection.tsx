@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo } from 'react';
 import { Room } from '@/types';
+import Photo from './Photo';
+import { describePhoto } from '@/lib/photos';
 import {
   calculateDynamicTariff,
   DynamicTariffResult,
@@ -315,10 +317,10 @@ export default function RoomsSection({
               >
                 {/* Image Gallery with Controls */}
                 <div className="relative h-64 sm:h-72 w-full overflow-hidden bg-[#ECE7DC]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
+                  <Photo
                     src={images[currentImgIndex]}
-                    alt={room.name}
+                    alt={`${room.name}: ${describePhoto(images[currentImgIndex]) || `photo ${currentImgIndex + 1} of ${images.length}`}`}
+                    loading="lazy"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700 filter brightness-[0.98] contrast-[1.02]"
                   />
 

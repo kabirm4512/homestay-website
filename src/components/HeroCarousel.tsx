@@ -1,6 +1,8 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import Photo from './Photo';
+import { describePhoto } from '@/lib/photos';
 import Link from 'next/link';
 import { Room, HeroSlide } from '@/types';
 import DateRangePicker from './DateRangePicker';
@@ -147,12 +149,14 @@ export default function HeroCarousel({
           }`}
           style={{ transition: 'opacity 1s ease-in-out, transform 8s ease-out' }}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          <Photo
             src={slide.image}
-            alt={slide.title}
+            alt={describePhoto(slide.image) || slide.title}
             className="w-full h-full object-cover object-center filter contrast-[1.02] saturate-[1.03]"
             loading={index === 0 ? 'eager' : 'lazy'}
+            decoding={index === 0 ? 'sync' : 'async'}
+            // The first slide is the largest element on the first screen (LCP)
+            {...(index === 0 ? { fetchpriority: 'high' } : {})}
           />
           {/* High-Clarity Alpine Vignette: Preserves natural morning glow while guaranteeing text readability */}
           <div className="absolute inset-0 bg-gradient-to-t from-[#142820]/90 via-[#142820]/30 to-black/25 sm:from-[#142820]/80 sm:via-[#142820]/20 sm:to-black/25 pointer-events-none" />
