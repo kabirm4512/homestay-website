@@ -9,7 +9,7 @@ import { HttpError } from './http';
 import { audit } from './audit';
 import type { StaffContext } from './auth/staff-session';
 import { RecordCollection, isRecordCollection, getRecord, upsertRecord, deleteRecord, listRecords, listRecordsMany } from './repos/records';
-import { upsertCrmBooking, getCrmBooking, deleteBooking, listCrmBookings } from './repos/bookings';
+import { upsertCrmBooking, listCrmBookings } from './repos/bookings';
 import { upsertPhysicalRoom, deletePhysicalRoom, findPhysicalRoom, listPhysicalRooms } from './repos/physical-rooms';
 import { getTariffData } from './repos/settings';
 import { addCalendarDays, isCalendarDate, todayInIST } from '@/lib/tariff-calculator';
@@ -92,10 +92,9 @@ export async function applySyncOp(op: SyncOp, staff: StaffContext, ip?: string):
 
     if (op.collection === 'crmBookings') {
       if (op.op === 'delete') {
-        const before = await getCrmBooking(op.id);
-        await deleteBooking(op.id);
-        await audit({ actor, action: 'delete', entity: 'booking', entityId: op.id, before, ip });
-        return { ...base, ok: true, deleted: true };
+        // Bookings are never removed by a device sync: an admin deletes one from the Bookings
+        // list, with a reason (the row is kept and audited; see booking-amend.ts).
+        throw new HttpError(409, 'Delete bookings from the Bookings list (a reason is required).', 'USE_BOOKING_DELETE');
       }
       const record = op.record as unknown as CRMBooking;
       if (!record || record.id !== op.id) throw new HttpError(400, 'Record id mismatch.');

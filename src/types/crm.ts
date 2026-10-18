@@ -165,6 +165,16 @@ export interface CRMBooking {
   groupId?: string;
   /** Number of rooms in the group when it was booked. */
   groupSize?: number;
+  /** Entered or corrected after the stay had started (admin, with a reason; see audit log). */
+  backdated?: boolean;
+  backdatedAt?: string;
+  backdatedByName?: string;
+  backdatedReason?: string;
+  /** Deleted by an admin (the row is kept as a cancelled booking for the audit trail). */
+  deletedAt?: string;
+  deletedById?: string;
+  deletedByName?: string;
+  deleteReason?: string;
 }
 
 export interface FolioCharge {

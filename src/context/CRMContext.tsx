@@ -85,6 +85,32 @@ export interface BookingAmendmentInput {
   specialRequests?: string;
 }
 
+export interface BackdatedBookingInput {
+  reason: string;
+  roomId: string;
+  checkInDate: string;
+  checkOutDate: string;
+  mealPlan: MealPlan;
+  adultsCount: number;
+  childrenCount: number;
+  roomRatePerNight: number;
+  extraAdultsCount?: number;
+  extraAdultChargePerNight?: number;
+  extraChildrenCount?: number;
+  extraChildChargePerNight?: number;
+  guestName: string;
+  guestPhone: string;
+  idType?: string;
+  idNumber?: string;
+  specialRequests?: string;
+}
+
+/** Closed days a correction touched (their day-close snapshots stay as they were closed). */
+function closedDaysNote(json: any): string {
+  const days: string[] = Array.isArray(json?.closedDays) ? json.closedDays : [];
+  return days.length ? ` Note: ${days.join(', ')} ${days.length > 1 ? 'were' : 'was'} already closed; those day-close snapshots are unchanged.` : '';
+}
+
 interface CRMContextType {
   role: StaffRole;
   setRole: (role: StaffRole) => void;
@@ -216,6 +242,8 @@ interface CRMContextType {
   amendBooking: (bookingId: string, changes: BookingAmendmentInput) => Promise<boolean>;
   /** Admin: delete a booking made by mistake (refused once payments are recorded or the guest is in-house). */
   deleteBookingAdmin: (bookingId: string, reason: string) => Promise<boolean>;
+  /** Admin: enter a stay that started before today (reason required; audited; nothing is sent to the guest). */
+  createBackdatedBooking: (input: BackdatedBookingInput) => Promise<CRMBooking | null>;
   /** Website requests: record a signed advance before a room is assigned. */
   recordWebAdvance: (webBookingId: string, payment: { amount: number; paymentMethod: PaymentMethod; transactionReference?: string; signOffConfirmed: boolean }) => Promise<boolean>;
   /** Room holds (rooms kept off sale for some nights; stored as roomBlocks). */
@@ -1010,7 +1038,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     if (!ok) return false;
     if (json.booking) applyServerRecord('crmBookings', json.booking.id, json.booking);
     if (json.folio) applyServerRecord('folios', json.folio.id, json.folio);
-    showToast('Booking amended. The bill has been updated to match.');
+    showToast(`Booking amended. The bill has been updated to match.${closedDaysNote(json)}`);
     return true;
   };
 
@@ -1019,8 +1047,20 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     if (!ok) return false;
     applyServerRecord('crmBookings', bookingId, null, true);
     if (json.folio) applyServerRecord('folios', json.folio.id, json.folio);
-    showToast('Booking deleted. Its bill was voided and the change is in the audit log.');
+    showToast(`Booking deleted. Its bill was voided; the record and your reason are kept in the audit log.${closedDaysNote(json)}`);
     return true;
+  };
+
+  const createBackdatedBooking: CRMContextType['createBackdatedBooking'] = async (input) => {
+    const { ok, json } = await postJson('/api/bookings/backdated', input);
+    if (!ok || !json.booking) return null;
+    applyServerRecord('crmBookings', json.booking.id, json.booking);
+    if (json.folio) applyServerRecord('folios', json.folio.id, json.folio);
+    if (json.booking.bookingStatus === 'checked_in') {
+      setRooms((prev) => prev.map((r) => (r.id === json.booking.roomId ? { ...r, currentStatus: 'checked_in' as const } : r)));
+    }
+    showToast(`Past stay ${json.booking.bookingReference} entered (Room ${json.booking.roomNumber}). No message was sent to the guest.${closedDaysNote(json)}`);
+    return json.booking as CRMBooking;
   };
 
   const addRoomHold: CRMContextType['addRoomHold'] = async (hold) => {
@@ -2390,6 +2430,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
         cancelBooking,
         amendBooking,
         deleteBookingAdmin,
+        createBackdatedBooking,
         recordWebAdvance,
         roomBlocks,
         addRoomHold,

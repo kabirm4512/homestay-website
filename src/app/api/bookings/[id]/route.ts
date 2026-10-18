@@ -25,14 +25,14 @@ const Delete = z.object({
   reason: z.string().trim().min(3, 'Please give a reason.').max(300),
 });
 
-/** Admin: amend a booking (dates, room, meal plan, guests, rate). Room rules and the bill follow. */
+/** Admin: amend a booking, past stays included (dates, room, meal plan, guests, rate). Room rules and the bill follow. */
 export const PATCH = handler('bookings.amend', async (request: Request, ctx: { params: { id: string } }) => {
   const staff = await requireStaff(request, ROLES.ADMIN);
   const body = await readJson(request, Amend);
-  return ok(await amendBooking(ctx.params.id, body, staff, clientIp(request)));
+  return ok({ ...(await amendBooking(ctx.params.id, body, staff, clientIp(request))) });
 });
 
-/** Admin: delete a booking made by mistake (not allowed once money is recorded or the guest is in-house). */
+/** Admin: delete a booking made by mistake (kept as a deleted record; refused while collections are recorded or the guest is in-house). */
 export const DELETE = handler('bookings.delete', async (request: Request, ctx: { params: { id: string } }) => {
   const staff = await requireStaff(request, ROLES.ADMIN);
   const body = await readJson(request, Delete);

@@ -74,11 +74,12 @@ run('API (integration)', () => {
   });
 
   afterAll(async () => {
-    const ops = [
-      ...created.bookings.map((id) => ({ collection: 'crmBookings', op: 'delete', id })),
-      { collection: 'physicalRooms', op: 'delete', id: TEST_ROOM_ID },
-    ];
-    await admin.req('/api/crm/mutate', { method: 'POST', body: { ops } });
+    // Bookings are soft-deleted by an admin with a reason (an in-house one is checked out first).
+    for (const id of created.bookings) {
+      await admin.req('/api/checkin', { method: 'POST', body: { action: 'check_out', bookingId: id } });
+      await admin.req(`/api/bookings/${id}`, { method: 'DELETE', body: { reason: 'integration test cleanup' } });
+    }
+    await admin.req('/api/crm/mutate', { method: 'POST', body: { ops: [{ collection: 'physicalRooms', op: 'delete', id: TEST_ROOM_ID }] } });
     for (const id of created.staff) await admin.req(`/api/staff/${id}`, { method: 'DELETE' });
   });
 

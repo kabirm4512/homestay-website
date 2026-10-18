@@ -11,6 +11,7 @@ import { listPhysicalRooms } from './physical-rooms';
 import { listRoomCategories } from './rooms';
 import { persistDataUrl } from './files';
 import { clampHoldExpiry, hasGuestId, holdLabel } from '@/lib/tape-rules';
+import { changesPast, checkedOutUntil } from '@/lib/backdated-rules';
 
 /**
  * Bookings: website requests (kind 'web', type Booking) and front-desk bookings
@@ -33,6 +34,8 @@ interface BookingRow {
   hold_expires_at: Date | null;
   data: Booking | CRMBooking;
   created_at: Date;
+  /** Set when an admin deleted the booking (the row is kept, with status 'cancelled'). */
+  deleted_at?: Date | null;
 }
 
 function asDateStr(v: string | Date): string {
@@ -61,13 +64,13 @@ function crmFromRow(r: BookingRow): CRMBooking {
 // ------------------------------------------------------------------ reads
 export async function listWebBookings(db?: SqlOrTx): Promise<Booking[]> {
   const sql = db || getSql();
-  const rows = await sql<BookingRow[]>`select * from pms.bookings where kind = 'web' order by created_at desc`;
+  const rows = await sql<BookingRow[]>`select * from pms.bookings where kind = 'web' and deleted_at is null order by created_at desc`;
   return rows.map(webFromRow);
 }
 
 export async function listCrmBookings(db?: SqlOrTx): Promise<CRMBooking[]> {
   const sql = db || getSql();
-  const rows = await sql<BookingRow[]>`select * from pms.bookings where kind = 'crm' order by check_in desc, created_at desc`;
+  const rows = await sql<BookingRow[]>`select * from pms.bookings where kind = 'crm' and deleted_at is null order by check_in desc, created_at desc`;
   return rows.map(crmFromRow);
 }
 
@@ -376,6 +379,14 @@ export interface CrmBookingWriteOptions {
   holdExpiresAt?: Date;
   /** Staff name stamped on expired holds this booking takes over. */
   actorName?: string;
+  /**
+   * Admin back-dated entry or amendment (booking-amend.ts only): allows writing a past stay,
+   * including a new booking that starts as checked out. Every other path is refused when it
+   * would write history.
+   */
+  backdated?: boolean;
+  /** Run inside the caller's transaction (so the bill and the audit row commit with the booking). */
+  tx?: Tx;
 }
 
 export interface CrmBookingWriteResult {
@@ -392,14 +403,35 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
   const nights = nightsBetween(checkIn, checkOut);
   if (nights === null || nights < 1) throw new HttpError(400, 'Check-out must be after check-in.');
   const guest = input.guest ? await persistGuestDocuments(input.guest, input.id, actor) : input.guest;
+  if (opts.backdated && opts.role !== 'admin') throw new HttpError(403, 'Only an admin can enter or change a past stay.', 'BACKDATED_ADMIN_ONLY');
 
-  const result = await withTx(async (tx) => {
+  const write = async (tx: Tx) => {
     await lockInventory(tx);
+    // Tells the database guard who is writing (see the back-dated bookings migration).
+    if (opts.role) await setActorRole(tx, opts.role);
     const existingRow = await getBookingRow(input.id, tx);
     if (existingRow && existingRow.kind !== 'crm') throw new HttpError(409, 'Booking id conflict.');
+    if (existingRow?.deleted_at) throw new HttpError(409, 'This booking was deleted by an admin and cannot be changed.', 'BOOKING_DELETED');
     const before = existingRow ? crmFromRow(existingRow) : null;
     const status = input.bookingStatus || 'confirmed';
     const now = new Date();
+    const today = todayInIST(now);
+
+    // Past stays: admins only, and only through the back-dated form (reason, audit, no guest messages).
+    if (changesPast(before, { checkInDate: checkIn, checkOutDate: checkOut, roomId: input.roomId }, today) && !opts.backdated) {
+      if (opts.role && opts.role !== 'admin') {
+        throw new HttpError(403, 'Only an admin can enter a booking that starts before today, or change the dates or room of a past stay.', 'BACKDATED_ADMIN_ONLY');
+      }
+      if (opts.role === 'admin') {
+        throw new HttpError(
+          409,
+          before ? 'To change the dates or room of a past stay, use Edit on the Bookings list (a reason is required).' : 'To enter a stay that started before today, use “Add past booking” on the Bookings list (a reason is required).',
+          'USE_BACKDATED_FORM'
+        );
+      }
+    }
+    // A completed past stay entered (or corrected) by an admin: it held its room on those nights.
+    const historical = Boolean(opts.backdated) && status === 'checked_out';
 
     // Hold expiry. A new hold gets the requested expiry (clamped) or the default; an existing
     // hold keeps its stored expiry unless a hold action moves it. Any other status has none.
@@ -415,7 +447,7 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
     const staysLapsed = status === 'hold' && holdExpires !== null && holdExpires.getTime() <= now.getTime();
     // An expired hold coming back (confirmed, checked in or extended) must find its room free again.
     const reactivating = beforeExpired && !staysLapsed && !CRM_INACTIVE.includes(status);
-    const takesRoom = Boolean(input.roomId) && !CRM_INACTIVE.includes(status) && !staysLapsed;
+    const takesRoom = Boolean(input.roomId) && (!CRM_INACTIVE.includes(status) || historical) && !staysLapsed;
     const releasedHolds: CRMBooking[] = [];
 
     if (opts.role) {
@@ -426,7 +458,9 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
           throw new HttpError(409, `A ${before.bookingStatus.replace('_', ' ')} booking cannot be changed to ${status.replace('_', ' ')}.`, 'INVALID_TRANSITION');
         }
       }
-      if (!before && (status === 'checked_out' || status === 'cancelled')) throw new HttpError(400, 'A new booking cannot start as checked out or cancelled.');
+      if (!before && (status === 'cancelled' || (status === 'checked_out' && !(historical && checkOut <= today)))) {
+        throw new HttpError(400, 'A new booking cannot start as checked out or cancelled.');
+      }
       if (status === 'checked_in' && (!before || before.bookingStatus !== 'checked_in')) {
         if (checkIn > todayInIST()) {
           throw new HttpError(409, `This stay starts on ${checkIn}. Guests can be checked in from their arrival day.`, 'TOO_EARLY');
@@ -451,11 +485,14 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
       }
       // Category availability (website requests hold a room type, not a room number)
       const datesOrRoomChanged = !before || before.checkInDate !== checkIn || before.checkOutDate !== checkOut || before.roomId !== input.roomId || CRM_INACTIVE.includes(before.bookingStatus) || reactivating;
-      if (takesRoom && datesOrRoomChanged) {
+      // Room-type count from tonight on: past nights are checked room by room below (website
+      // requests for nights already gone hold nothing). A completed stay holds no future nights.
+      const countFrom = checkIn < today ? today : checkIn;
+      if (takesRoom && datesOrRoomChanged && !historical && countFrom < checkOut) {
         const room = await tx<{ category_id: string }[]>`select category_id from pms.physical_rooms where id = ${input.roomId}`;
         const cat = room[0] ? normalizeCategoryId(room[0].category_id) : null;
         if (cat) {
-          const avail = await getAvailability(checkIn, checkOut, { excludeBookingId: input.id, excludeBlockIds: input.fromHoldBlockId ? [input.fromHoldBlockId] : [] }, tx);
+          const avail = await getAvailability(countFrom, checkOut, { excludeBookingId: input.id, excludeBlockIds: input.fromHoldBlockId ? [input.fromHoldBlockId] : [] }, tx);
           // The website request this booking fulfils is released by this booking itself
           let held = avail[cat]?.available ?? 0;
           if (input.sourceBookingId) {
@@ -539,6 +576,23 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
           'ROOM_CONFLICT'
         );
       }
+
+      // Back-dated: guests who have since checked out held the room on the nights they stayed.
+      if (opts.backdated && checkIn < today) {
+        const past = await tx<BookingRow[]>`
+          select * from pms.bookings
+          where kind = 'crm' and physical_room_id = ${input.roomId as string} and id <> ${input.id}
+            and status = 'checked_out' and deleted_at is null
+            and check_in < ${checkOut} and check_out > ${checkIn}`;
+        const stayed = past.map(crmFromRow).find((o) => o.checkInDate < checkOut && checkedOutUntil(o) > checkIn);
+        if (stayed) {
+          throw new HttpError(
+            409,
+            `Room ${input.roomNumber || ''} was occupied by ${stayed.guest?.fullName || 'another guest'} (${stayed.checkInDate} → ${checkedOutUntil(stayed)}). Choose another room or correct that stay first.`,
+            'ROOM_CONFLICT'
+          );
+        }
+      }
     }
 
     let reference = (input.bookingReference || '').trim();
@@ -557,32 +611,83 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
     if (holdExpires) after.holdExpiresAt = holdExpires.toISOString();
     else delete after.holdExpiresAt;
 
-    await tx`
-      insert into pms.bookings (id, kind, reference, status, check_in, check_out, category_ids, physical_room_id,
-                                linked_booking_id, guest_phone, hold_expires_at, data)
-      values (${input.id}, 'crm', ${reference}, ${status}, ${checkIn}, ${checkOut}, ${categoryId ? [categoryId] : []},
-              ${input.roomId || null}, ${input.sourceBookingId || null}, ${normalizePhone(guest?.phone)}, ${holdExpires}, ${tx.json(after as never)})
-      on conflict (id) do update set status = excluded.status, check_in = excluded.check_in, check_out = excluded.check_out,
-        category_ids = excluded.category_ids, physical_room_id = excluded.physical_room_id,
-        linked_booking_id = excluded.linked_booking_id, guest_phone = excluded.guest_phone,
-        hold_expires_at = excluded.hold_expires_at, data = excluded.data, updated_at = now()`;
-    return { before, after, releasedHolds };
-  });
-
-  // Released holds: void their room lines (any advance stays as a credit), outside the inventory lock.
-  if (result.releasedHolds.length > 0) {
-    const { voidRoomLinesForCancelled } = await import('../booking-actions');
-    for (const h of result.releasedHolds) {
-      await voidRoomLinesForCancelled(h.id, h.cancelReason || 'Hold expired', actor, opts.actorName || 'System').catch(() => undefined);
+    try {
+      await tx`
+        insert into pms.bookings (id, kind, reference, status, check_in, check_out, category_ids, physical_room_id,
+                                  linked_booking_id, guest_phone, hold_expires_at, data)
+        values (${input.id}, 'crm', ${reference}, ${status}, ${checkIn}, ${checkOut}, ${categoryId ? [categoryId] : []},
+                ${input.roomId || null}, ${input.sourceBookingId || null}, ${normalizePhone(guest?.phone)}, ${holdExpires}, ${tx.json(after as never)})
+        on conflict (id) do update set status = excluded.status, check_in = excluded.check_in, check_out = excluded.check_out,
+          category_ids = excluded.category_ids, physical_room_id = excluded.physical_room_id,
+          linked_booking_id = excluded.linked_booking_id, guest_phone = excluded.guest_phone,
+          hold_expires_at = excluded.hold_expires_at, data = excluded.data, updated_at = now()`;
+    } catch (err) {
+      throw guardError(err);
     }
-  }
+    return { before, after, releasedHolds };
+  };
+
+  // In the caller's transaction, the caller voids released holds' lines after it commits.
+  if (opts.tx) return write(opts.tx);
+  const result = await withTx(write);
+  await voidReleasedHoldLines(result, actor, opts.actorName);
   return result;
 }
 
-export async function deleteBooking(id: string, db?: SqlOrTx): Promise<boolean> {
-  const sql = db || getSql();
-  const rows = await sql`delete from pms.bookings where id = ${id} returning id`;
-  return rows.length > 0;
+/** Released holds: void their room lines (any advance stays as a credit), outside the inventory lock. */
+export async function voidReleasedHoldLines(result: CrmBookingWriteResult, actor: string, actorName?: string): Promise<void> {
+  if (result.releasedHolds.length === 0) return;
+  const { voidRoomLinesForCancelled } = await import('../booking-actions');
+  for (const h of result.releasedHolds) {
+    await voidRoomLinesForCancelled(h.id, h.cancelReason || 'Hold expired', actor, actorName || 'System').catch(() => undefined);
+  }
+}
+
+/** The database guard's refusal (back-dated bookings migration) as a 403 the desk can show. */
+function guardError(err: unknown): unknown {
+  const e = err as { code?: string; hint?: string; message?: string };
+  if (e?.code === '42501' && (e.hint === 'BACKDATED_ADMIN_ONLY' || e.hint === 'BOOKING_DELETED')) {
+    return new HttpError(e.hint === 'BOOKING_DELETED' ? 409 : 403, e.message || 'Not allowed.', e.hint);
+  }
+  return err;
+}
+
+/** Marks the transaction's writer for the database guard (back-dated bookings migration). */
+export async function setActorRole(tx: Tx, role: StaffRole): Promise<void> {
+  await tx`select set_config('pms.actor_role', ${role}, true)`;
+}
+
+/**
+ * Admin delete: the row is kept, cancelled and stamped deleted, so it takes no room, drops out
+ * of lists and reports, and guests can no longer sign in with it. The bill is voided by the caller.
+ */
+export async function softDeleteBooking(
+  tx: Tx,
+  booking: CRMBooking,
+  info: { at: string; byId: string; byName: string; reason: string }
+): Promise<CRMBooking> {
+  const after: CRMBooking = {
+    ...booking,
+    bookingStatus: 'cancelled',
+    tapeStatus: 'available',
+    cancelledAt: info.at,
+    cancelledByName: info.byName,
+    cancelReason: `Deleted: ${info.reason}`.slice(0, 300),
+    deletedAt: info.at,
+    deletedById: info.byId,
+    deletedByName: info.byName,
+    deleteReason: info.reason.slice(0, 300),
+  };
+  delete after.holdExpiresAt;
+  try {
+    await tx`
+      update pms.bookings set status = 'cancelled', hold_expires_at = null, deleted_at = ${info.at},
+        data = ${tx.json(after as never)}, updated_at = now()
+      where id = ${booking.id} and kind = 'crm' and deleted_at is null`;
+  } catch (err) {
+    throw guardError(err);
+  }
+  return after;
 }
 
 // ------------------------------------------------------------------ guest access

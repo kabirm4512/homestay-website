@@ -183,7 +183,11 @@ export default function DeskBookingModal({
     if (lines.length === 0) return 'Choose at least one room.';
     if (checkOutDate <= checkInDate) return 'Check-out must be after check-in.';
     if (isCheckIn && checkInDate !== today) return 'Check-in is for guests arriving today. Use Pre-book for a later date.';
-    if (!isCheckIn && checkInDate < today && currentUser?.role !== 'admin') return 'A pre-booking cannot start in the past.';
+    if (!isCheckIn && checkInDate < today) {
+      return currentUser?.role === 'admin'
+        ? 'A stay that started before today is entered from Bookings → “Add past booking” (reason required, nothing is sent to the guest).'
+        : 'A pre-booking cannot start in the past.';
+    }
     const taken = lines.find((l) => busy[l.roomId]);
     if (taken) return `Room ${rooms.find((r) => r.id === taken.roomId)?.roomNumber}: ${busy[taken.roomId]}.`;
     if (guestName.trim().length < 2) return 'Add the guest’s name.';

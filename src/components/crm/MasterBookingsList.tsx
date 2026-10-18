@@ -24,10 +24,12 @@ import {
   UserCheck,
   ArrowUpDown,
   Plus,
+  History,
 } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import { CRMBooking, GuestFolio } from '@/types/crm';
 import GuestCheckoutModal from './GuestCheckoutModal';
+import BackdatedBookingForm from './BackdatedBookingForm';
 import { todayInIST } from '@/lib/tariff-calculator';
 import { dispatchesForBooking, folioForBooking, ordersForBooking } from '@/lib/folio-links';
 
@@ -65,6 +67,7 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
     saving?: boolean;
   } | null>(null);
   const [deleting, setDeleting] = useState<{ id: string; reason: string; saving?: boolean } | null>(null);
+  const [addingPast, setAddingPast] = useState(false);
   const startEdit = (b: CRMBooking) => {
     setCancelling(null);
     setDeleting(null);
@@ -195,15 +198,26 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
             </div>
           </div>
 
-          {onOpenManualBooking && (
-            <button
-              onClick={onOpenManualBooking}
-              className="px-4 py-2 bg-[#C85A32] hover:bg-[#B34D28] text-white font-bold text-xs rounded-xl shadow-[0_2px_8px_rgba(200,90,50,0.3)] transition-all flex items-center space-x-1.5 self-start md:self-auto cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>+ Manual Booking</span>
-            </button>
-          )}
+          <div className="flex flex-wrap gap-2 self-start md:self-auto">
+            {isAdmin && (
+              <button
+                onClick={() => setAddingPast((v) => !v)}
+                className="px-4 py-2 bg-white/10 hover:bg-white/20 border border-white/25 text-white font-bold text-xs rounded-xl transition-all flex items-center space-x-1.5 cursor-pointer"
+              >
+                <History className="w-4 h-4" />
+                <span>Add past booking</span>
+              </button>
+            )}
+            {onOpenManualBooking && (
+              <button
+                onClick={onOpenManualBooking}
+                className="px-4 py-2 bg-[#C85A32] hover:bg-[#B34D28] text-white font-bold text-xs rounded-xl shadow-[0_2px_8px_rgba(200,90,50,0.3)] transition-all flex items-center space-x-1.5 cursor-pointer"
+              >
+                <Plus className="w-4 h-4" />
+                <span>+ Manual Booking</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {/* 4 Summary Pill Cards */}
@@ -235,6 +249,8 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
           </div>
         </div>
       </div>
+
+      {isAdmin && addingPast && <BackdatedBookingForm onClose={() => setAddingPast(false)} />}
 
       {/* Search & Filter Toolbar */}
       <div className="bg-white p-4 rounded-2xl border border-[#E5DEC9] shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -349,6 +365,14 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                         <span className="text-[10px] font-mono font-bold bg-sand-200 text-forest-800 px-1.5 py-0.2 rounded">
                           {b.mealPlan}
                         </span>
+                        {b.backdated && (
+                          <span
+                            title={`Entered or corrected after the stay began${b.backdatedByName ? ` by ${b.backdatedByName}` : ''}${b.backdatedReason ? `: ${b.backdatedReason}` : ''}`}
+                            className="text-[10px] font-bold uppercase bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded"
+                          >
+                            Back-dated
+                          </span>
+                        )}
                       </div>
                       <span className="text-xs text-forest-600">
                         {b.totalNights} Nights • {b.checkInDate} to {b.checkOutDate} • {b.adultsCount} Adults
@@ -537,7 +561,7 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                       </button>
                     )}
 
-                    {isAdmin && ['hold', 'confirmed', 'checked_in'].includes(b.bookingStatus) && (
+                    {isAdmin && ['hold', 'confirmed', 'checked_in', 'checked_out'].includes(b.bookingStatus) && (
                       <button
                         onClick={() => startEdit(b)}
                         className="px-3 py-1.5 rounded-xl text-xs font-semibold text-[#25479E] bg-blue-50 hover:bg-blue-100 border border-blue-200"
@@ -647,12 +671,12 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                       </button>
                       <button onClick={() => setEditing(null)} className="px-3 py-2 rounded-lg border border-sand-300 font-bold bg-white">Close</button>
                     </div>
-                    <p className="text-[11px] text-forest-700">Room and date availability is re-checked. If the price changes, the old room lines on the bill are voided with your reason and new ones are posted. Payments are not touched.</p>
+                    <p className="text-[11px] text-forest-700">Room and date availability is re-checked (past nights too, against guests who stayed in the room). If the price changes, the old room lines on the bill are voided with your reason and new ones are posted, and the balance due follows. Collections are not touched. Nothing is sent to the guest.</p>
                   </div>
                 )}
                 {deleting?.id === b.id && (
                   <div className="mt-3 p-3 rounded-2xl bg-rose-50 border border-rose-300 text-xs space-y-2">
-                    <p className="font-bold text-rose-900">Delete booking {b.bookingReference} permanently?</p>
+                    <p className="font-bold text-rose-900">Delete booking {b.bookingReference}?</p>
                     <div className="flex flex-col sm:flex-row gap-2">
                       <input autoFocus value={deleting.reason} onChange={(e) => setDeleting({ ...deleting, reason: e.target.value })} placeholder="Reason (required), e.g. duplicate entry" className="flex-1 px-3 py-2 rounded-lg border border-rose-300 bg-white" />
                       <button
@@ -672,7 +696,7 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                       </button>
                       <button onClick={() => setDeleting(null)} className="px-3 py-2 rounded-lg border border-sand-300 font-bold bg-white">Keep</button>
                     </div>
-                    <p className="text-[11px] text-rose-800">For mistakes only (duplicates, test entries). Not possible once a payment is recorded: cancel instead so the advance stays as a credit. The bill is voided and the deleted booking is kept in the audit log.</p>
+                    <p className="text-[11px] text-rose-800">For mistakes only (duplicates, test entries, a stay that never happened). Not possible while a collection is recorded on the bill: have it voided first. The booking stops counting for rooms and reports, its bill is voided, and the record with your reason is kept in the audit log.</p>
                   </div>
                 )}
                 {cancelling?.id === b.id && (
