@@ -34,7 +34,7 @@ export const PENDING_QUESTIONS = [
   'How far is Savera Homestay from Tiger Hill and Batasia Loop?',
 ] as const;
 
-function roomForNumber(rooms: Room[], roomNumber: string): Room | undefined {
+export function roomForNumber(rooms: Room[], roomNumber: string): Room | undefined {
   const cat = PHYSICAL_TO_CATEGORY_MAP[`room-${roomNumber}`];
   return rooms.find((r) => r.id === cat);
 }
@@ -50,7 +50,7 @@ export function roomViewSentence(room: Pick<Room, 'id'>): string | null {
   return `${roomList(v.rooms)} ${v.rooms.length === 1 ? 'faces' : 'face'} ${v.faces}.`;
 }
 
-function policy(site: SiteInfo, pattern: RegExp): string | null {
+export function policy(site: SiteInfo, pattern: RegExp): string | null {
   const p = (site.policies || []).find((x) => pattern.test(x.title));
   return p?.desc?.trim() || null;
 }

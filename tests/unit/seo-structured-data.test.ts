@@ -92,3 +92,31 @@ describe('placeholder content', () => {
     ]);
   });
 });
+
+describe('Bengali FAQ (/bn)', () => {
+  it('asks the same questions as the English FAQ, from the same data', async () => {
+    const { buildFaqsBn, sleepsTextBn } = await import('@/lib/seo/faq-bn');
+    const en = buildFaqs(data).map((f) => f.id);
+    const bn = buildFaqsBn(data);
+    expect(bn.map((f) => f.id)).toEqual(en);
+    expect(bn.find((f) => f.id === 'check-in')!.answer).toContain('1:00 PM');
+    expect(bn.find((f) => f.id === 'book')!.answer).toContain(INITIAL_SITE_INFO.phone);
+    expect(bn.find((f) => f.id === 'where')!.answer).toContain(INITIAL_SITE_INFO.address);
+    expect(bn.find((f) => f.id === 'kanchenjunga-view')!.answer).toContain('কাঞ্চনজঙ্ঘার দিকে মুখ করা');
+    expect(JSON.stringify(bn)).not.toMatch(/TODO/);
+    expect(sleepsTextBn({ capacity_adults: 2, capacity_children: 1 })).toBe('সর্বোচ্চ 2 জন প্রাপ্তবয়স্ক ও 1 জন শিশু');
+  });
+
+  it('translates only the policy text it knows; an edited policy shows as written', async () => {
+    const { policyBn } = await import('@/lib/seo/faq-bn');
+    const cancel = INITIAL_SITE_INFO.policies!.find((p) => /cancel/i.test(p.title))!.desc;
+    expect(policyBn(cancel)).toMatch(/বাতিল/);
+    expect(policyBn('Free cancellation up to 10 days before arrival.')).toBe('Free cancellation up to 10 days before arrival.');
+    expect(policyBn('')).toBeNull();
+  });
+
+  it('publishes no Bengali price without saved tariffs', async () => {
+    const { buildFaqsBn } = await import('@/lib/seo/faq-bn');
+    expect(buildFaqsBn({ ...data, tariffs: {} }).some((f) => f.id === 'price')).toBe(false);
+  });
+});

@@ -6,6 +6,7 @@ import { buildFaqs } from '@/lib/seo/faq';
 import { faqPageNode, graph, lodgingBusinessNode, websiteNode } from '@/lib/seo/jsonld';
 import { getPublicSiteData } from '@/lib/server/public-site';
 import { OG_IMAGE } from '@/lib/seo/og';
+import { HOME_LANGUAGES } from '@/lib/seo/languages';
 
 // Rendered on the server from the backend and regenerated at most every 5 minutes, so
 // crawlers get the live rooms, prices and site details in the HTML (not after a fetch).
@@ -18,7 +19,7 @@ const DESCRIPTION =
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
-  alternates: { canonical: '/' },
+  alternates: { canonical: '/', languages: HOME_LANGUAGES },
   openGraph: {
     title: TITLE,
     description: DESCRIPTION,

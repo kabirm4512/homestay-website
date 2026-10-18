@@ -161,10 +161,11 @@ export function websiteNode(site: SiteInfo) {
   };
 }
 
-export function faqPageNode(faqs: FaqItem[], path: string) {
+export function faqPageNode(faqs: FaqItem[], path: string, inLanguage = 'en-IN') {
   return {
     '@type': 'FAQPage',
     '@id': `${absoluteUrl(path)}#faq`,
+    inLanguage,
     mainEntity: faqs.map((f) => ({
       '@type': 'Question',
       name: f.question,

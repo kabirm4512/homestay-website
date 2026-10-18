@@ -2,23 +2,26 @@ import type { FaqItem } from '@/lib/seo/faq';
 
 interface FaqSectionProps {
   faqs: FaqItem[];
+  /** Section heading and label above it (the Bengali page passes its own). */
+  heading?: string;
+  eyebrow?: string;
 }
 
 /**
  * Questions travellers ask before booking, each answered in a sentence or two up front.
  * Rendered on the server from the same list as the FAQPage JSON-LD.
  */
-export default function FaqSection({ faqs }: FaqSectionProps) {
+export default function FaqSection({ faqs, heading = 'Frequently Asked Questions', eyebrow = 'Before You Book' }: FaqSectionProps) {
   if (!faqs.length) return null;
   return (
     <section id="faq" className="py-20 sm:py-28 bg-white border-t border-[#EBE5DA]" aria-labelledby="faq-heading">
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="text-center max-w-3xl mx-auto mb-14">
           <span className="text-xs font-bold uppercase tracking-widest text-[#142820] bg-[#142820]/5 border border-[#142820]/10 px-4 py-1.5 rounded-full inline-block mb-3 shadow-xs">
-            Before You Book
+            {eyebrow}
           </span>
           <h2 id="faq-heading" className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#142820] font-serif tracking-tight leading-tight mb-4">
-            Frequently Asked Questions
+            {heading}
           </h2>
           <div className="w-16 h-0.5 bg-[#C85A32] mx-auto rounded-full mt-6" />
         </div>

@@ -67,6 +67,11 @@ export default function Footer({ siteInfo }: FooterProps) {
                   Guest Portal (Stay Pass &amp; Folio)
                 </a>
               </li>
+              <li>
+                <a href="/bn" hrefLang="bn-IN" lang="bn" className="hover:text-[#C5A059] transition-colors">
+                  বাংলায় পড়ুন
+                </a>
+              </li>
             </ul>
           </div>
 

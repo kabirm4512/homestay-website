@@ -59,6 +59,7 @@ export async function GET() {
     '## Pages',
     '',
     `- [Home: rooms, rates, location, FAQ](${absoluteUrl('/')})`,
+    `- [বাংলা (Bengali): rooms, location, FAQ](${absoluteUrl('/bn')})`,
     ...rooms.filter((r) => r.slug).map((r) => `- [${r.name}](${absoluteUrl(roomPath(r))})`),
     '',
   ];
