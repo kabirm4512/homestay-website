@@ -9,10 +9,9 @@ import { getPublicSiteData } from '@/lib/server/public-site';
 import { describePhoto } from '@/lib/photos';
 import { telHref, waHref } from '@/lib/contact-format';
 import { OG_IMAGE } from '@/lib/seo/og';
-import { roomViewSentence } from '@/lib/seo/faq';
+import { roomViewSentence, sleepsText } from '@/lib/seo/faq';
 import { gstSuffix, inr, roomRateFacts } from '@/lib/seo/rate-facts';
 import { breadcrumbNode, graph, hotelRoomNode, roomOfferNode, roomPath, websiteNode } from '@/lib/seo/jsonld';
-import type { Room } from '@/types';
 
 // One page per room type, rendered on the server from the backend (same data as the home page).
 export const revalidate = 300;
@@ -30,10 +29,6 @@ async function load(slug: string) {
   return { data, room };
 }
 
-function sleeps(room: Room): string {
-  return `up to ${room.capacity_adults} adults${room.capacity_children ? ` and ${room.capacity_children} children` : ''}`;
-}
-
 export async function generateMetadata({ params }: { params: { slug: string } }): Promise<Metadata> {
   const { data, room } = await load(params.slug);
   if (!room) return {};
@@ -42,7 +37,7 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   const description = [
     `${room.name} at ${data.siteInfo.name}, Hill Cart Road, West Point, Darjeeling.`,
     roomViewSentence(room),
-    [room.bed_type, room.room_size_sqft ? `${room.room_size_sqft} sq ft` : null, `sleeps ${sleeps(room)}`].filter(Boolean).join(', ') + '.',
+    [room.bed_type, room.room_size_sqft ? `${room.room_size_sqft} sq ft` : null, `sleeps ${sleepsText(room)}`].filter(Boolean).join(', ') + '.',
     rates ? `From ${inr(rates.from)} a night${gstSuffix(data.gstConfig)}.` : null,
   ]
     .filter(Boolean)
@@ -126,7 +121,7 @@ export default async function RoomPage({ params }: { params: { slug: string } })
           {room.name} is a room type at {site.name} on Hill Cart Road, West Point, Darjeeling ({rooms}, each with a private
           balcony). {view ? `${view} ` : ''}
           {[room.bed_type, room.room_size_sqft ? `${room.room_size_sqft} sq ft` : null].filter(Boolean).join(', ')}, sleeps{' '}
-          {sleeps(room)}.{rates ? ` From ${inr(rates.from)} a night for ${rates.baseAdults} adults${gstSuffix(data.gstConfig)}.` : ''}
+          {sleepsText(room)}.{rates ? ` From ${inr(rates.from)} a night for ${rates.baseAdults} adults${gstSuffix(data.gstConfig)}.` : ''}
         </p>
 
         {images.length > 0 && (
@@ -152,7 +147,7 @@ export default async function RoomPage({ params }: { params: { slug: string } })
               <p className="text-[#4A5752] leading-relaxed">{room.description}</p>
               <ul className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-sm text-[#142820]">
                 <li className="inline-flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-[#C85A32]" /> Sleeps {sleeps(room)}
+                  <Users className="w-4 h-4 text-[#C85A32]" /> Sleeps {sleepsText(room)}
                 </li>
                 {room.bed_type && (
                   <li className="inline-flex items-center gap-1.5">
@@ -216,7 +211,7 @@ export default async function RoomPage({ params }: { params: { slug: string } })
                         </Link>
                         <span className="text-sm text-[#5C6D66]">
                           {' '}
-                          — sleeps {sleeps(r)}
+                          — sleeps {sleepsText(r)}
                           {f ? `, from ${inr(f.from)} a night` : ''}
                         </span>
                       </li>

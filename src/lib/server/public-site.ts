@@ -20,6 +20,7 @@ export interface PublicSiteData extends SiteContent {
 }
 
 const READ_TIMEOUT_MS = 8_000;
+let warnedDefaults = false;
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -56,7 +57,8 @@ export const getPublicSiteData = cache(async (): Promise<PublicSiteData> => {
     // previously generated page keeps being served instead of being replaced by defaults.
     if (process.env.NEXT_PHASE === 'phase-production-build') {
       // No seed prices: without saved tariffs no rate is published ("price on request").
-      log.warn('public_site.defaults', { error: (err as Error).message });
+      if (!warnedDefaults) log.warn('public_site.defaults', { error: (err as Error).message });
+      warnedDefaults = true;
       return { ...DEFAULT_SITE_CONTENT, tariffs: {}, gstConfig: DEFAULT_GST_CONFIG, live: false };
     }
     throw err;

@@ -1,6 +1,6 @@
 import { getPublicSiteData } from '@/lib/server/public-site';
 import { absoluteUrl } from '@/lib/site-url';
-import { buildFaqs, roomViewSentence } from '@/lib/seo/faq';
+import { buildFaqs, roomViewSentence, sleepsText } from '@/lib/seo/faq';
 import { ALTITUDE_FT, knownDistances, distanceText } from '@/lib/seo/location-facts';
 import { gstSuffix, inr, roomRateFacts } from '@/lib/seo/rate-facts';
 import { roomPath } from '@/lib/seo/jsonld';
@@ -46,7 +46,7 @@ export async function GET() {
           roomViewSentence(r)?.replace(/\.$/, ''),
           r.bed_type,
           r.room_size_sqft ? `${r.room_size_sqft} sq ft` : null,
-          `sleeps up to ${r.capacity_adults} adults${r.capacity_children ? ` + ${r.capacity_children} children` : ''}`,
+          `sleeps ${sleepsText(r)}`,
           `${r.total_inventory} room${r.total_inventory === 1 ? '' : 's'}`,
           f ? `${inr(f.from)}–${inr(f.to)} a night for ${f.baseAdults} adults${gstSuffix(data.gstConfig)}` : null,
         ].filter(Boolean);

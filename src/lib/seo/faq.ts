@@ -55,6 +55,13 @@ function policy(site: SiteInfo, pattern: RegExp): string | null {
   return p?.desc?.trim() || null;
 }
 
+/** "up to 3 adults and 2 children" / "up to 2 adults and 1 child". */
+export function sleepsText(room: Pick<Room, 'capacity_adults' | 'capacity_children'>): string {
+  const a = room.capacity_adults;
+  const c = room.capacity_children || 0;
+  return `up to ${a} adult${a === 1 ? '' : 's'}${c ? ` and ${c} ${c === 1 ? 'child' : 'children'}` : ''}`;
+}
+
 function sentence(s: string): string {
   const t = s.trim();
   return /[.!?]$/.test(t) ? t : `${t}.`;
@@ -141,14 +148,13 @@ export function buildFaqs(data: Pick<PublicSiteData, 'rooms' | 'siteInfo' | 'tar
   const biggest = [...rooms].sort((a, b) => b.capacity_adults - a.capacity_adults)[0];
   if (biggest && biggest.capacity_adults >= 3) {
     const specs = [biggest.bed_type, biggest.room_size_sqft ? `${biggest.room_size_sqft} sq ft` : null].filter(Boolean).join(', ');
-    const sleeps = (r: Room) => `up to ${r.capacity_adults} adults${r.capacity_children ? ` and ${r.capacity_children} children` : ''}`;
     faqs.push({
       id: 'families',
       question: `Is ${name} good for families?`,
-      answer: `Yes. Each of our ${biggest.name} sleeps ${sleeps(biggest)}${specs ? ` (${specs})` : ''}.`,
+      answer: `Yes. Each of our ${biggest.name} sleeps ${sleepsText(biggest)}${specs ? ` (${specs})` : ''}.`,
       detail: `${rooms
         .filter((r) => r.id !== biggest.id)
-        .map((r) => `${r.name}: ${sleeps(r)}`)
+        .map((r) => `${r.name}: ${sleepsText(r)}`)
         .join('; ')}. Groups can book several rooms together.`,
     });
   }

@@ -4,7 +4,7 @@ import { toE164Digits } from '@/lib/contact-format';
 import { SITE_URL, absoluteUrl } from '@/lib/site-url';
 import { GEO, GOOGLE_MAPS_CID_URL } from './location-facts';
 import { roomRateFacts, siteRateRange, inr } from './rate-facts';
-import type { FaqItem } from './faq';
+import { sleepsText, type FaqItem } from './faq';
 
 /**
  * schema.org JSON-LD for the public pages, built from the same PublicSiteData the pages
@@ -84,7 +84,7 @@ export function hotelRoomNode(room: Room) {
       '@type': 'QuantitativeValue',
       maxValue: guests,
       unitCode: 'IE',
-      description: `Up to ${room.capacity_adults} adults${room.capacity_children ? ` and ${room.capacity_children} children` : ''}`,
+      description: sleepsText(room).replace(/^u/, 'U'),
     },
     ...(room.room_size_sqft ? { floorSize: { '@type': 'QuantitativeValue', value: room.room_size_sqft, unitCode: 'FTK' } } : {}),
     amenityFeature: (room.amenities || []).map(feature),
