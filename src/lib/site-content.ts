@@ -40,3 +40,37 @@ export function resolveSiteContent(
     reviews: cms?.reviews?.length ? cms.reviews : DEFAULT_SITE_CONTENT.reviews,
   };
 }
+
+// ----------------------------------------------------------------------------------------
+// Placeholder content that must never be shown as fact. The first website build shipped
+// sample reviews and a sample "4.9 ★ Google Rating / 150+ guests" stat row; copies of them
+// still sit in the CMS. They are recognised here and hidden until replaced with real ones.
+// ----------------------------------------------------------------------------------------
+const PLACEHOLDER_REVIEW_OPENINGS = [
+  'Savera Homestay is an absolute gem in Darjeeling! The private mountain view balcony offered mesmerizing',
+  'We spent a week working remotely from the Orchard Cottage.',
+  'The cleanest and most peaceful homestay experience in the valley.',
+  'Booked for our 5th anniversary and it exceeded every expectation.',
+];
+
+export function isPlaceholderReview(review: Pick<Review, 'review_text'>): boolean {
+  const text = (review.review_text || '').trim();
+  return PLACEHOLDER_REVIEW_OPENINGS.some((opening) => text.startsWith(opening));
+}
+
+/** Reviews that can be shown: real ones only. */
+export function displayableReviews(reviews: Review[]): Review[] {
+  return reviews.filter((r) => !isPlaceholderReview(r));
+}
+
+const PLACEHOLDER_STATS = [
+  { value: '4.9 ★', label: 'Google Rating' },
+  { value: '150+', label: 'Delighted Guests' },
+];
+
+/** The About stats row without the unverified sample figures. */
+export function displayableStats(stats: AboutSectionData['stats'] | undefined): AboutSectionData['stats'] {
+  return (stats || []).filter(
+    (s) => !PLACEHOLDER_STATS.some((p) => p.value === s.value?.trim() && p.label === s.label?.trim())
+  );
+}

@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { AboutSectionData, AboutImageItem } from '@/types';
 import Photo from './Photo';
 import { describePhoto } from '@/lib/photos';
+import { displayableStats } from '@/lib/site-content';
 import {
   Mountain,
   Utensils,
@@ -73,6 +74,7 @@ const DEFAULT_ABOUT_IMAGES: AboutImageItem[] = [
 
 export default function AboutSection({ data }: AboutSectionProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const stats = displayableStats(data.stats);
 
   const normalizedImages: AboutImageItem[] = (() => {
     if (data.images && data.images.length >= 4) {
@@ -341,10 +343,10 @@ export default function AboutSection({ data }: AboutSectionProps) {
           ))}
         </div>
 
-        {/* Stats Row */}
-        {data.stats && (
-          <div className="bg-[#142820] rounded-3xl p-8 sm:p-12 text-white shadow-xl grid grid-cols-2 md:grid-cols-4 gap-8 text-center border border-white/10">
-            {data.stats.map((stat, idx) => (
+        {/* Stats Row (sample rating / guest-count figures are never shown) */}
+        {stats.length > 0 && (
+          <div className={`bg-[#142820] rounded-3xl p-8 sm:p-12 text-white shadow-xl grid grid-cols-2 ${stats.length > 2 ? 'md:grid-cols-4' : ''} gap-8 text-center border border-white/10`}>
+            {stats.map((stat, idx) => (
               <div key={idx} className="space-y-1">
                 <div className="font-serif text-3xl sm:text-4xl lg:text-5xl font-bold text-[#C5A059]">
                   {stat.value}

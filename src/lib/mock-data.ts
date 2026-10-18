@@ -247,8 +247,6 @@ export const INITIAL_ABOUT_DATA: AboutSectionData = {
     { icon: 'Footprints', title: 'Prime West Point Location', desc: 'Peaceful hilltop setting on Hill Cart Road with effortless access to Darjeeling landmarks.' }
   ],
   stats: [
-    { value: '4.9 ★', label: 'Google Rating' },
-    { value: '150+', label: 'Delighted Guests' },
     { value: '6,700 ft', label: 'Darjeeling Altitude' },
     { value: '7 Rooms', label: 'Private Balconies' }
   ]
@@ -286,42 +284,6 @@ export const INITIAL_SITE_INFO: SiteInfo = {
   ]
 };
 
-export const INITIAL_REVIEWS: Review[] = [
-  {
-    id: 'rev-1',
-    author_name: 'Ananya Sengupta',
-    author_location: 'Kolkata, India',
-    rating: 5.0,
-    review_text: 'Savera Homestay is an absolute gem in Darjeeling! The private mountain view balcony offered mesmerizing morning sunrises. The hosts treated us with so much care and the piping hot home-cooked meals were delicious.',
-    review_date: '2 weeks ago',
-    is_featured: true
-  },
-  {
-    id: 'rev-2',
-    author_name: 'Marcus & Elena Vance',
-    author_location: 'London, UK',
-    rating: 5.0,
-    review_text: 'We spent a week working remotely from the Orchard Cottage. High speed internet was rock solid, the quietude was invigorating, and evening fires with the hosts gave us memories for a lifetime. Absolutely 10/10 stay.',
-    review_date: '1 month ago',
-    is_featured: true
-  },
-  {
-    id: 'rev-3',
-    author_name: 'Dr. Rohan Malhotra',
-    author_location: 'Delhi NCR',
-    rating: 5.0,
-    review_text: 'The cleanest and most peaceful homestay experience in the valley. Zero commercial tourist noise, just birdsong and crisp pine aroma. The staff goes above and beyond for every small request.',
-    review_date: '2 months ago',
-    is_featured: true
-  },
-  {
-    id: 'rev-4',
-    author_name: 'Pooja & Siddharth',
-    author_location: 'Mumbai, India',
-    rating: 4.9,
-    review_text: 'Booked for our 5th anniversary and it exceeded every expectation. The room decor is tasteful, the bed is extremely comfortable, and the private balcony was our favorite spot for morning tea.',
-    review_date: '3 months ago',
-    is_featured: true
-  }
-];
+// No sample reviews: only real guest reviews (added in Website Settings) are ever shown.
+export const INITIAL_REVIEWS: Review[] = [];
 
