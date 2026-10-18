@@ -5,6 +5,7 @@ import type {
   FoodOrderItem,
   FolioCharge,
   GuestFolio,
+  ManagerActivityLog,
   MenuItem,
   RentalVehicle,
   TransferRoute,
@@ -23,11 +24,22 @@ import { ensureFolioTx, findFolioByBookingId, postChargeLocked, withFolioLock } 
 import { findCelebration } from '@/lib/celebrations';
 import { rentalRate, transferRate, VehicleTier } from '@/lib/transport-pricing';
 import { roundMoney } from '@/lib/gst';
+import { todayInIST } from '@/lib/tariff-calculator';
+import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
+import type { StaffContext } from './auth/staff-session';
 
 /**
  * Guest-initiated actions (in-room QR concierge and guest portal). Every price is
  * looked up on the server; nothing the browser sends about money is trusted.
+ *
+ * A manager can place the same items for a guest from the CRM (`staff` is passed). Then
+ * the line goes on the bill as posted (the manager is the approver), is signed with their
+ * name, and an activity-log entry is written under their account. It is a charge only:
+ * nothing here records a collection.
  */
+
+/** The manager or admin adding an item for the guest from the desk. */
+export type DeskStaff = Pick<StaffContext, 'id' | 'fullName' | 'role'>;
 
 async function findFolioForBooking(booking: CRMBooking): Promise<GuestFolio | null> {
   return findFolioByBookingId(booking.id);
@@ -50,6 +62,49 @@ function requireInHouse(booking: CRMBooking, allowConfirmed = false) {
   }
 }
 
+/** Guests: the in-room rules above. Desk: managers/admins only, for in-house or upcoming stays. */
+function requireCanOrder(booking: CRMBooking, staff: DeskStaff | undefined, allowConfirmed = false) {
+  if (!staff) return requireInHouse(booking, allowConfirmed);
+  if (!canAddDeskCharges(staff.role)) throw new HttpError(403, 'Only a manager can add items to a guest bill.', 'FORBIDDEN');
+  const problem = deskChargeProblem(booking, todayInIST());
+  if (problem) throw new HttpError(409, problem, 'BOOKING_NOT_OPEN');
+}
+
+/** How the bill line is stamped: guest items wait for approval; desk items post, signed by the manager. */
+function lineStamp(staff: DeskStaff | undefined): Pick<FolioCharge, 'chargeStatus' | 'postedById' | 'postedByName'> {
+  return staff ? { chargeStatus: 'posted', postedById: staff.id, postedByName: staff.fullName } : { chargeStatus: 'pending' };
+}
+
+function addedBy(staff: DeskStaff | undefined): string {
+  return staff ? ` (added by ${staff.fullName})` : '';
+}
+
+/** Activity-log entry for an item a manager added (none for the guest's own orders). */
+async function logDeskCharge(
+  staff: DeskStaff | undefined,
+  booking: CRMBooking,
+  amount: number,
+  notes: string,
+  actor: string
+): Promise<ManagerActivityLog | undefined> {
+  if (!staff) return undefined;
+  const entry: ManagerActivityLog = {
+    id: `log-${crypto.randomUUID()}`,
+    timestamp: new Date().toISOString(),
+    managerId: staff.id,
+    managerName: staff.fullName,
+    action: 'charge_added',
+    bookingId: booking.id,
+    bookingReference: booking.bookingReference,
+    roomNumber: booking.roomNumber,
+    guestName: booking.guest?.fullName || 'Guest',
+    amount,
+    notes: notes.slice(0, 500),
+  };
+  await upsertRecord('activityLogs', entry, actor);
+  return entry;
+}
+
 // ------------------------------------------------------------------ food orders
 export async function placeFoodOrder(input: {
   booking: CRMBooking;
@@ -57,8 +112,10 @@ export async function placeFoodOrder(input: {
   specialInstructions?: string;
   actor: string;
   ip?: string;
-}): Promise<{ order: FoodOrder; folio: GuestFolio }> {
-  requireInHouse(input.booking);
+  staff?: DeskStaff;
+}): Promise<{ order: FoodOrder; folio: GuestFolio; activity?: ManagerActivityLog }> {
+  const { staff } = input;
+  requireCanOrder(input.booking, staff);
   const menu = await listRecords<MenuItem>('menuItems');
   const byId = new Map(menu.map((m) => [m.id, m]));
   const items: FoodOrderItem[] = [];
@@ -81,6 +138,7 @@ export async function placeFoodOrder(input: {
   const subtotal = items.reduce((s, i) => s + i.lineTotal, 0);
   const folioId = await folioIdFor(input.booking, input.actor);
   const n = await nextCounter(getSql(), 'order', 1001);
+  const now = new Date().toISOString();
   const order: FoodOrder = {
     id: `ord-${crypto.randomUUID()}`,
     orderNumber: `ORD-${n}`,
@@ -90,7 +148,8 @@ export async function placeFoodOrder(input: {
     bookingId: input.booking.id,
     folioId,
     guestName: input.booking.guest?.fullName || 'Guest',
-    status: 'pending_manager_approval',
+    // A manager placing it is the approval: it goes straight to the kitchen.
+    status: staff ? 'accepted_kitchen' : 'pending_manager_approval',
     specialInstructions: input.specialInstructions?.slice(0, 500),
     subtotal,
     deliveryCharge: 0,
@@ -98,14 +157,17 @@ export async function placeFoodOrder(input: {
     chargePostedToFolio: true,
     whatsappNotificationSent: false,
     items,
-    createdAt: new Date().toISOString(),
+    createdAt: now,
+    ...(staff
+      ? { approvedByManagerId: staff.id, approvedByManagerName: staff.fullName, approvedAt: now, placedByStaffId: staff.id, placedByStaffName: staff.fullName }
+      : {}),
   };
   await upsertRecord('foodOrders', order, input.actor);
   const updatedFolio = await postCharge(
     input.booking,
     {
       category: 'food_beverage',
-      chargeStatus: 'pending',
+      ...lineStamp(staff),
       title: `Food Order #${order.orderNumber} (${items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')})`,
       amount: subtotal,
       sourceReferenceType: 'food_order',
@@ -117,19 +179,30 @@ export async function placeFoodOrder(input: {
     type: 'order',
     roomNumber: order.roomNumber,
     guestName: order.guestName,
-    orderDetails: `${items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')}${order.specialInstructions ? ` (${order.specialInstructions})` : ''}`,
+    orderDetails: `${items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')}${order.specialInstructions ? ` (${order.specialInstructions})` : ''}${addedBy(staff)}`,
     totalAmount: subtotal,
+    chargePosted: Boolean(staff),
   });
   await audit({ actor: input.actor, action: 'create', entity: 'foodOrders', entityId: order.id, after: order, ip: input.ip });
-  return { order, folio: updatedFolio };
+  const activity = await logDeskCharge(staff, input.booking, subtotal, `Added food order #${order.orderNumber} to the bill.`, input.actor);
+  return { order, folio: updatedFolio, activity };
 }
 
-export async function placeCelebration(input: { booking: CRMBooking; celebrationId: string; notes?: string; actor: string; ip?: string }) {
-  requireInHouse(input.booking, true);
+export async function placeCelebration(input: {
+  booking: CRMBooking;
+  celebrationId: string;
+  notes?: string;
+  actor: string;
+  ip?: string;
+  staff?: DeskStaff;
+}): Promise<{ order: FoodOrder; folio: GuestFolio; activity?: ManagerActivityLog }> {
+  const { staff } = input;
+  requireCanOrder(input.booking, staff, true);
   const option = findCelebration(input.celebrationId);
   if (!option) throw new HttpError(400, 'Unknown celebration option.');
   const folioId = await folioIdFor(input.booking, input.actor);
   const n = await nextCounter(getSql(), 'celebration', 1001);
+  const now = new Date().toISOString();
   const order: FoodOrder = {
     id: `ord-cel-${crypto.randomUUID()}`,
     orderNumber: `CEL-${n}`,
@@ -139,7 +212,7 @@ export async function placeCelebration(input: { booking: CRMBooking; celebration
     bookingId: input.booking.id,
     folioId,
     guestName: input.booking.guest?.fullName || 'Guest',
-    status: 'pending_manager_approval',
+    status: staff ? 'accepted_kitchen' : 'pending_manager_approval',
     specialInstructions: `🎉 Special Celebration: ${option.title}${input.notes ? ` — ${input.notes.slice(0, 300)}` : ''}`,
     subtotal: option.price,
     deliveryCharge: 0,
@@ -147,14 +220,17 @@ export async function placeCelebration(input: { booking: CRMBooking; celebration
     chargePostedToFolio: true,
     whatsappNotificationSent: false,
     items: [{ id: `oi-${crypto.randomUUID()}`, menuItemId: option.id, itemName: `🎉 ${option.title}`, unitPrice: option.price, quantity: 1, lineTotal: option.price }],
-    createdAt: new Date().toISOString(),
+    createdAt: now,
+    ...(staff
+      ? { approvedByManagerId: staff.id, approvedByManagerName: staff.fullName, approvedAt: now, placedByStaffId: staff.id, placedByStaffName: staff.fullName }
+      : {}),
   };
   await upsertRecord('foodOrders', order, input.actor);
   const updatedFolio = await postCharge(
     input.booking,
     {
       category: 'miscellaneous',
-      chargeStatus: 'pending',
+      ...lineStamp(staff),
       title: `Celebration Add-on: ${option.title}`,
       amount: option.price,
       sourceReferenceType: 'food_order',
@@ -167,11 +243,13 @@ export async function placeCelebration(input: { booking: CRMBooking; celebration
     type: 'special_request',
     roomNumber: order.roomNumber,
     guestName: order.guestName,
-    orderDetails: `🎉 ${option.title}${input.notes ? ` — ${input.notes.slice(0, 200)}` : ''}`,
+    orderDetails: `🎉 ${option.title}${input.notes ? ` — ${input.notes.slice(0, 200)}` : ''}${addedBy(staff)}`,
     totalAmount: option.price,
+    chargePosted: Boolean(staff),
   });
   await audit({ actor: input.actor, action: 'create', entity: 'foodOrders', entityId: order.id, after: order, ip: input.ip });
-  return { order, folio: updatedFolio };
+  const activity = await logDeskCharge(staff, input.booking, option.price, `Added celebration ${option.title} (#${order.orderNumber}) to the bill.`, input.actor);
+  return { order, folio: updatedFolio, activity };
 }
 
 // ------------------------------------------------------------------ transport
@@ -189,8 +267,10 @@ export async function requestTransport(input: {
   guestContactPhone?: string;
   actor: string;
   ip?: string;
-}): Promise<{ request: TransportRequest; folio: GuestFolio }> {
-  requireInHouse(input.booking, true);
+  staff?: DeskStaff;
+}): Promise<{ request: TransportRequest; folio: GuestFolio; activity?: ManagerActivityLog }> {
+  const { staff } = input;
+  requireCanOrder(input.booking, staff, true);
   const { seasonalDateRanges } = await getTariffData();
   let quotedPrice = 0;
   let title = '';
@@ -247,6 +327,7 @@ export async function requestTransport(input: {
     dispatchStatus: 'pending_confirmation',
     chargePostedToFolio: true,
     createdAt: new Date().toISOString(),
+    ...(staff ? { placedByStaffId: staff.id, placedByStaffName: staff.fullName } : {}),
     ...request,
   } as TransportRequest;
   full.homestayCommission = full.quotedPrice - full.vendorCost;
@@ -255,7 +336,7 @@ export async function requestTransport(input: {
     input.booking,
     {
       category: input.serviceType === 'point_to_point' ? 'transport_transfer' : 'vehicle_rental',
-      chargeStatus: 'pending',
+      ...lineStamp(staff),
       title: `${title} (#${full.requestNumber})`,
       amount: quotedPrice,
       sourceReferenceType: 'transport_request',
@@ -267,11 +348,13 @@ export async function requestTransport(input: {
     type: 'special_request',
     roomNumber: full.roomNumber,
     guestName: full.guestName,
-    orderDetails: `🚗 ${title} on ${input.pickupDatetime.replace('T', ' ')}`,
+    orderDetails: `🚗 ${title} on ${input.pickupDatetime.replace('T', ' ')}${addedBy(staff)}`,
     totalAmount: quotedPrice,
+    chargePosted: Boolean(staff),
   });
   await audit({ actor: input.actor, action: 'create', entity: 'dispatchRequests', entityId: full.id, after: full, ip: input.ip });
-  return { request: full, folio: updatedFolio };
+  const activity = await logDeskCharge(staff, input.booking, quotedPrice, `Added ${title} (#${full.requestNumber}) to the bill.`, input.actor);
+  return { request: full, folio: updatedFolio, activity };
 }
 
 // ------------------------------------------------------------------ digital check-in

@@ -199,7 +199,7 @@ export default function StaffOrderFlash({ onViewOrders }: StaffOrderFlashProps) 
               </p>
               <span className="text-[10px] text-forest-500 block mt-1">
                 {new Date(alert.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                {alert.type === 'order' || alert.type === 'special_request' ? ' • Charged to the room folio (pending)' : ''}
+                {alert.type === 'order' || alert.type === 'special_request' ? ` • Charged to the room folio (${alert.chargePosted ? 'posted' : 'pending'})` : ''}
               </span>
             </div>
           </div>

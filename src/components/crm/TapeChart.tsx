@@ -39,6 +39,8 @@ import GuestCheckoutModal from './GuestCheckoutModal';
 import DeskBookingModal, { DeskBookingMode, DeskBookingPrefill } from './tape/DeskBookingModal';
 import HoldModal from './tape/HoldModal';
 import CheckInModal from './tape/CheckInModal';
+import AddChargeModal from './AddChargeModal';
+import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
 import { blockIsActive, bookingTakesRoom, cellActions, describeHoldExpiry, holdLabel, roomViewLabel, roomViewShort } from '@/lib/tape-rules';
 import type { RoomBlock } from '@/types/crm';
 import { INDIAN_STATES } from '@/lib/booking-id';
@@ -75,6 +77,7 @@ export default function TapeChart() {
   };
 
   const [checkoutBooking, setCheckoutBooking] = useState<CRMBooking | null>(null);
+  const [addingTo, setAddingTo] = useState<CRMBooking | null>(null);
 
   // Date range state: start date for the 10-day viewing window
   const [baseDate, setBaseDate] = useState<Date>(() => {
@@ -883,6 +886,16 @@ export default function TapeChart() {
                       <FileText className="w-4 h-4" /> Share voucher
                     </button>
                   )}
+                  {canAddDeskCharges(currentUser?.role) && !deskChargeProblem(selectedBooking, todayInIST()) && (
+                    <button
+                      type="button"
+                      onClick={() => setAddingTo(selectedBooking)}
+                      className="min-h-[44px] px-3 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#142820] font-bold text-xs rounded-xl flex items-center gap-1.5"
+                      title="Add food, a transfer, a rental or a celebration to this bill"
+                    >
+                      <Plus className="w-4 h-4" /> Add to bill
+                    </button>
+                  )}
                   {selectedBooking.bookingStatus === 'checked_out' || selectedBooking.bookingStatus === 'cancelled' ? (
                     <span className="text-xs font-bold uppercase text-forest-600">{selectedBooking.bookingStatus.replace('_', ' ')}</span>
                   ) : selectedBooking.bookingStatus !== 'checked_in' ? (
@@ -1507,6 +1520,8 @@ export default function TapeChart() {
           }}
         />
       )}
+
+      {addingTo && <AddChargeModal booking={addingTo} onClose={() => setAddingTo(null)} />}
     </div>
   );
 }

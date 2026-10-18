@@ -43,6 +43,7 @@ import { folioForBooking } from '@/lib/folio-links';
 import { recalculateFolioTotals, apportionTax, accommodationGstForTotal } from '@/lib/folio';
 import { DEFAULT_GST_CONFIG, GstConfig } from '@/lib/gst';
 import { rentalRate, transferRate } from '@/lib/transport-pricing';
+import { DeskItemInput, deskItemRequest } from '@/lib/desk-charges';
 
 type SyncCollectionName =
   | 'physicalRooms'
@@ -258,6 +259,12 @@ interface CRMContextType {
   checkGroupRooms: (input: { roomIds: string[]; checkInDate: string; checkOutDate: string; fromHoldIds?: string[]; checkInNow?: boolean }) => Promise<{ roomId: string; message: string }[] | null | 'unavailable'>;
   /** The shareable booking-voucher link (absolute URL) for a booking and its group. */
   getVoucherLink: (bookingId: string) => Promise<string | null>;
+  /**
+   * Managers: adds food, a transfer, a rental or a celebration to a guest's bill. Placed
+   * through the guest ordering path and priced on the server; resolves the charged amount,
+   * or null if nothing was added.
+   */
+  addDeskItem: (input: DeskItemInput) => Promise<number | null>;
   updateBookingGuestDetails: (
     bookingId: string,
     guestUpdates: Partial<Guest>,
@@ -1122,6 +1129,20 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     const { ok, json } = await postJson('/api/vouchers', { bookingId });
     if (!ok || !json?.path) return null;
     return `${typeof window !== 'undefined' ? window.location.origin : ''}${json.path}`;
+  };
+
+  const addDeskItem: CRMContextType['addDeskItem'] = async (input) => {
+    const { url, body } = deskItemRequest(input);
+    const { ok, json } = await postJson(url, body);
+    if (!ok) return null;
+    if (json.order) applyServerRecord('foodOrders', json.order.id, json.order);
+    if (json.request) applyServerRecord('dispatchRequests', json.request.id, json.request);
+    if (json.folio) applyServerRecord('folios', json.folio.id, json.folio);
+    if (json.activity) applyServerRecord('activityLogs', json.activity.id, json.activity);
+    const amount = Number(json.order?.totalAmount ?? json.request?.quotedPrice ?? 0);
+    const ref = json.order?.orderNumber || json.request?.requestNumber || '';
+    showToast(`${ref ? `#${ref}: ` : ''}₹${amount.toLocaleString('en-IN')} added to the bill.`);
+    return amount;
   };
 
   // QR Food Order Creation
@@ -2439,6 +2460,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
         checkInBooking,
         checkGroupRooms,
         getVoucherLink,
+        addDeskItem,
         addExpense,
         approveExpense,
         voidExpense,

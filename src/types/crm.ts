@@ -300,6 +300,9 @@ export interface FoodOrder {
   approvedByManagerName?: string;
   approvedAt?: string;
   rejectionReason?: string;
+  /** Set when a manager added the order from the CRM for the guest (server-stamped). */
+  placedByStaffId?: string;
+  placedByStaffName?: string;
 }
 
 export interface RouteModifier {
@@ -383,6 +386,9 @@ export interface TransportRequest {
   confirmedAt?: string;
   chargePostedToFolio: boolean;
   createdAt: string;
+  /** Set when a manager added the request from the CRM for the guest (server-stamped). */
+  placedByStaffId?: string;
+  placedByStaffName?: string;
 }
 
 export interface HousekeepingTask {
@@ -483,7 +489,7 @@ export interface ManagerActivityLog {
   id: string;
   managerId: string;
   managerName: string;
-  action: 'check_in' | 'check_out' | 'room_held' | 'hold_released' | 'payment_collection' | 'order_approval' | 'order_rejection' | 'advance_received';
+  action: 'check_in' | 'check_out' | 'room_held' | 'hold_released' | 'payment_collection' | 'order_approval' | 'order_rejection' | 'advance_received' | 'charge_added';
   bookingId?: string;
   bookingReference?: string;
   roomNumber?: number;
@@ -503,6 +509,8 @@ export interface StaffAlert {
   guestName: string;
   orderDetails: string;
   totalAmount: number;
+  /** True when the charge is already posted to the bill (added by a manager), not awaiting approval. */
+  chargePosted?: boolean;
   createdAt: string;
   acknowledged: boolean;
 }

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { handler, ok, readJson, HttpError, clientIp } from '@/lib/server/http';
 import { rateLimit } from '@/lib/server/rate-limit';
-import { getStaff, requireStaff, ROLES } from '@/lib/server/auth/staff-session';
+import { getStaff, requireStaff, ROLES, type StaffContext } from '@/lib/server/auth/staff-session';
 import { getGuestBooking } from '@/lib/server/auth/guest-session';
 import { getCrmBooking, rowToGuestBooking } from '@/lib/server/repos/bookings';
 import { getRecord, listRecords, upsertRecord } from '@/lib/server/repos/records';
@@ -13,20 +13,23 @@ import type { CRMBooking, FoodOrder } from '@/types/crm';
 
 export const dynamic = 'force-dynamic';
 
-/** Resolves which booking a guest (or staff member acting for one) may act on. */
-async function resolveBooking(request: Request, bookingId: string | null): Promise<{ booking: CRMBooking; actor: string; isStaff: boolean }> {
-  const staff = await getStaff(request);
-  if (staff) {
+/**
+ * Resolves which booking a guest (or a manager acting for one) may act on. Staff must be a
+ * manager or admin: kitchen accounts cannot read bills or place orders for a booking.
+ */
+async function resolveBooking(request: Request, bookingId: string | null): Promise<{ booking: CRMBooking; actor: string; staff?: StaffContext }> {
+  if (await getStaff(request)) {
+    const staff = await requireStaff(request, ROLES.MANAGERS);
     if (!bookingId) throw new HttpError(400, 'Booking is required.');
     const booking = await getCrmBooking(bookingId);
     if (!booking) throw new HttpError(404, 'Booking not found.');
-    return { booking, actor: `staff:${staff.id}`, isStaff: true };
+    return { booking, actor: `staff:${staff.id}`, staff };
   }
   const row = await getGuestBooking(request);
   if (!row || (bookingId && row.id !== bookingId)) {
     throw new HttpError(401, 'Please scan the QR code in your room or sign in with your Booking ID and mobile number.', 'GUEST_AUTH_REQUIRED');
   }
-  return { booking: rowToGuestBooking(row), actor: `guest:${row.id}`, isStaff: false };
+  return { booking: rowToGuestBooking(row), actor: `guest:${row.id}` };
 }
 
 /**
@@ -75,18 +78,21 @@ const Order = z.object({
 });
 
 /**
- * POST: in-room dining order or celebration request, from the guest (QR / portal) or
- * staff. Prices come from the live menu on the server; totals sent by the browser are ignored.
+ * POST: in-room dining order or celebration request, from the guest (QR / portal) or a
+ * manager adding it to the guest's bill from the CRM. Prices come from the live menu on
+ * the server; totals sent by the browser are ignored.
  */
 export const POST = handler('orders.create', async (request: Request) => {
-  await rateLimit(request, 'order', 20, 10 * 60);
   const body = await readJson(request, Order);
-  const { booking, actor } = await resolveBooking(request, body.bookingId || null);
+  const { booking, actor, staff } = await resolveBooking(request, body.bookingId || null);
+  // The desk shares one connection, so managers are limited per account rather than per IP.
+  if (staff) await rateLimit(request, 'order-desk', 120, 10 * 60, staff.id);
+  else await rateLimit(request, 'order', 20, 10 * 60);
   const ip = clientIp(request);
 
   if (body.type === 'special_request') {
     if (!body.celebrationId) throw new HttpError(400, 'Please choose a celebration option.');
-    const result = await placeCelebration({ booking, celebrationId: body.celebrationId, notes: body.notes, actor, ip });
+    const result = await placeCelebration({ booking, celebrationId: body.celebrationId, notes: body.notes, actor, ip, staff });
     return ok(result, { status: 201 });
   }
   if (!body.items || body.items.length === 0) throw new HttpError(400, 'Your order is empty.');
@@ -96,6 +102,7 @@ export const POST = handler('orders.create', async (request: Request) => {
     specialInstructions: body.notes,
     actor,
     ip,
+    staff,
   });
   return ok(result, { status: 201 });
 });

@@ -30,6 +30,8 @@ import { useCRM } from '@/context/CRMContext';
 import { CRMBooking, GuestFolio } from '@/types/crm';
 import GuestCheckoutModal from './GuestCheckoutModal';
 import BackdatedBookingForm from './BackdatedBookingForm';
+import AddChargeModal from './AddChargeModal';
+import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
 import { todayInIST } from '@/lib/tariff-calculator';
 import { dispatchesForBooking, folioForBooking, ordersForBooking } from '@/lib/folio-links';
 
@@ -93,6 +95,8 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
   const [statusFilter, setStatusFilter] = useState<'all' | 'in_house' | 'arriving' | 'dues' | 'checked_out'>('all');
   const [selectedBookingForCheckout, setSelectedBookingForCheckout] = useState<CRMBooking | null>(null);
   const [inspectBooking, setInspectBooking] = useState<CRMBooking | null>(null);
+  const [addingTo, setAddingTo] = useState<CRMBooking | null>(null);
+  const canAddItems = canAddDeskCharges(currentUser?.role);
 
   // "Today" follows the clock (a tab left open overnight moves to the new day)
   const [todayStr, setTodayStr] = useState(() => todayInIST());
@@ -582,6 +586,17 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                       </button>
                     )}
 
+                    {canAddItems && !deskChargeProblem(b, todayStr) && (
+                      <button
+                        onClick={() => setAddingTo(b)}
+                        className="px-3 py-1.5 rounded-xl text-xs font-bold text-[#142820] bg-amber-50 hover:bg-amber-100 border border-amber-300 transition-colors flex items-center space-x-1 cursor-pointer"
+                        title="Add food, a transfer, a rental or a celebration to this bill"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add to bill</span>
+                      </button>
+                    )}
+
                     {/* Review Folio & Checkout Action */}
                     {isInHouse && (
                       <button
@@ -729,6 +744,8 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
           })}
         </div>
       )}
+
+      {addingTo && <AddChargeModal booking={addingTo} onClose={() => setAddingTo(null)} />}
 
       {/* Guest Checkout Modal Instance */}
       {selectedBookingForCheckout && (
