@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import HomePage from '@/components/HomePage';
+import FaqSection from '@/components/FaqSection';
+import { buildFaqs } from '@/lib/seo/faq';
 import { getPublicSiteData } from '@/lib/server/public-site';
 import { OG_IMAGE } from '@/lib/seo/og';
 
@@ -29,5 +31,11 @@ export const metadata: Metadata = {
 export default async function Page() {
   const data = await getPublicSiteData();
   const { rooms, heroSlides, aboutData, siteInfo, reviews } = data;
-  return <HomePage initialContent={{ rooms, heroSlides, aboutData, siteInfo, reviews }} />;
+  const faqs = buildFaqs(data);
+  return (
+    <HomePage
+      initialContent={{ rooms, heroSlides, aboutData, siteInfo, reviews }}
+      faqSection={<FaqSection faqs={faqs} />}
+    />
+  );
 }

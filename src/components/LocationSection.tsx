@@ -2,25 +2,33 @@
 
 import { SiteInfo } from '@/types';
 import { MapPin, Navigation, Clock, ShieldAlert, Car, Phone } from 'lucide-react';
+import { ALTITUDE_FT, DISTANCES, knownDistances, distanceText } from '@/lib/seo/location-facts';
 
 interface LocationSectionProps {
   siteInfo: SiteInfo;
 }
 
 export default function LocationSection({ siteInfo }: LocationSectionProps) {
+  const near = (id: string) => DISTANCES.find((d) => d.id === id && d.km !== null);
+  const mall = near('mall');
+  const station = near('station');
+  const houseRules = (siteInfo.policies || []).filter((p) => /quiet|smok/i.test(p.title));
+
   return (
     <section id="location" className="py-20 sm:py-28 bg-[#F4EFE6]/40 border-t border-[#EBE5DA] relative">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         {/* Section Header */}
         <div className="text-center max-w-3xl mx-auto mb-16">
           <span className="text-xs font-bold uppercase tracking-widest text-[#142820] bg-[#142820]/5 border border-[#142820]/10 px-4 py-1.5 rounded-full inline-block mb-3 shadow-xs">
-            Finding Savera
+            Location &amp; Getting Here
           </span>
           <h2 className="text-3xl sm:text-4xl lg:text-5xl font-bold text-[#142820] font-serif tracking-tight leading-tight mb-4">
-            Location & Mountain Access
+            Where is {siteInfo.name}?
           </h2>
           <p className="text-[#5C6D66] text-base sm:text-lg font-normal leading-relaxed">
-            Perched at 6,700 ft along iconic Hill Cart Road in West Point, Darjeeling with sweeping valley horizons and easy road access.
+            On Hill Cart Road in West Point, Darjeeling, at about {ALTITUDE_FT.toLocaleString('en-IN')} ft
+            {mall ? `, ${mall.km} km from Mall Road (Chowrasta)` : ''}
+            {station ? ` and ${station.km} km from Darjeeling railway station` : ''}.
           </p>
           <div className="w-16 h-0.5 bg-[#C85A32] mx-auto rounded-full mt-6" />
         </div>
@@ -35,7 +43,7 @@ export default function LocationSection({ siteInfo }: LocationSectionProps) {
                   <MapPin className="w-5 h-5 text-[#C85A32]" />
                 </div>
                 <div>
-                  <h4 className="font-serif font-bold text-sm text-[#142820] mb-1">Our Sanctuary</h4>
+                  <h3 className="font-serif font-bold text-sm text-[#142820] mb-1">Address</h3>
                   <p className="text-sm text-[#5C6D66] leading-relaxed">{siteInfo.address}</p>
                 </div>
               </div>
@@ -43,26 +51,18 @@ export default function LocationSection({ siteInfo }: LocationSectionProps) {
               {/* Local Mountain Distances */}
               <div className="bg-[#FAF8F5] rounded-2xl p-4 border border-[#EBE5DA] space-y-2.5">
                 <div className="text-[11px] font-bold text-[#142820] uppercase tracking-wider">
-                  Proximity & Mountain Transit
+                  Distances from Savera
                 </div>
-                <div className="grid grid-cols-2 gap-2 text-xs text-[#5C6D66]">
-                  <div className="flex items-center space-x-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C85A32] shrink-0" />
-                    <span>Mall Road: 2.2 km</span>
-                  </div>
-                  <div className="flex items-center space-x-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C85A32] shrink-0" />
-                    <span>Toy Train: 1.8 km</span>
-                  </div>
-                  <div className="flex items-center space-x-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C85A32] shrink-0" />
-                    <span>Ghum: 4.5 km</span>
-                  </div>
-                  <div className="flex items-center space-x-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#C85A32] shrink-0" />
-                    <span>Bagdogra (IXB): 68 km</span>
-                  </div>
-                </div>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-[#5C6D66]">
+                  {knownDistances().map((d) => (
+                    <li key={d.id} className="flex items-center space-x-1.5">
+                      <span className="w-1.5 h-1.5 rounded-full bg-[#C85A32] shrink-0" />
+                      <span>
+                        {d.place}: {distanceText(d)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
 
               {/* Timings */}
@@ -71,7 +71,7 @@ export default function LocationSection({ siteInfo }: LocationSectionProps) {
                   <Clock className="w-5 h-5 text-[#142820]" />
                 </div>
                 <div>
-                  <h4 className="font-serif font-bold text-sm text-[#142820] mb-1">Stay Timings</h4>
+                  <h3 className="font-serif font-bold text-sm text-[#142820] mb-1">Check-in &amp; check-out</h3>
                   <p className="text-sm text-[#5C6D66]">
                     Check-in: <span className="font-semibold text-[#142820]">{siteInfo.check_in_time}</span>
                     <br />
@@ -86,9 +86,9 @@ export default function LocationSection({ siteInfo }: LocationSectionProps) {
                   <Car className="w-5 h-5 text-[#142820]" />
                 </div>
                 <div>
-                  <h4 className="font-serif font-bold text-sm text-[#142820] mb-1">Parking & Chauffeurs</h4>
+                  <h3 className="font-serif font-bold text-sm text-[#142820] mb-1">Getting here</h3>
                   <p className="text-sm text-[#5C6D66] leading-relaxed">
-                    {siteInfo.directions || 'Private safe parking available on-site. Airport and NJP railway station transfers can be pre-arranged directly with our host.'}
+                    {siteInfo.directions || 'Airport and NJP railway station transfers can be pre-arranged directly with our host.'}
                   </p>
                 </div>
               </div>
@@ -99,10 +99,11 @@ export default function LocationSection({ siteInfo }: LocationSectionProps) {
                   <ShieldAlert className="w-5 h-5 text-[#C85A32]" />
                 </div>
                 <div>
-                  <h4 className="font-serif font-bold text-sm text-[#142820] mb-1">Homestay Tranquility</h4>
+                  <h3 className="font-serif font-bold text-sm text-[#142820] mb-1">House rules</h3>
                   <p className="text-sm text-[#5C6D66] leading-relaxed">
-                    To preserve peaceful mountain rest, quiet hours commence at 10:00 PM.
-                    Smoking is strictly restricted to outdoor garden zones.
+                    {houseRules.length > 0
+                      ? houseRules.map((p) => p.desc).join(' ')
+                      : 'To preserve peaceful mountain rest, quiet hours commence at 10:00 PM.'}
                   </p>
                 </div>
               </div>
