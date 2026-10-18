@@ -67,7 +67,7 @@ export default async function RoomPage({ params }: { params: { slug: string } })
   const view = roomViewSentence(room);
   const images = Array.from(new Set(room.images || []));
   const others = data.rooms.filter((r) => r.id !== room.id && r.slug);
-  const rooms = room.total_inventory === 1 ? '1 room' : `${room.total_inventory} rooms`;
+  const rooms = room.total_inventory === 1 ? '1 room with a private balcony' : `${room.total_inventory} rooms, each with a private balcony`;
 
   const structuredData = graph(
     websiteNode(site),
@@ -118,8 +118,7 @@ export default async function RoomPage({ params }: { params: { slug: string } })
 
         {/* Direct answer: what this room is, in two sentences */}
         <p className="text-[15px] sm:text-base text-[#2F3D37] leading-relaxed max-w-3xl mb-8">
-          {room.name} is a room type at {site.name} on Hill Cart Road, West Point, Darjeeling ({rooms}, each with a private
-          balcony). {view ? `${view} ` : ''}
+          {room.name} is a room type at {site.name} on Hill Cart Road, West Point, Darjeeling ({rooms}). {view ? `${view} ` : ''}
           {[room.bed_type, room.room_size_sqft ? `${room.room_size_sqft} sq ft` : null].filter(Boolean).join(', ')}, sleeps{' '}
           {sleepsText(room)}.{rates ? ` From ${inr(rates.from)} a night for ${rates.baseAdults} adults${gstSuffix(data.gstConfig)}.` : ''}
         </p>
