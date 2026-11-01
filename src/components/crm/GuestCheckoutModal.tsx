@@ -20,12 +20,18 @@ import {
   Clock,
   Printer,
   UserCheck,
+  History,
+  Plus,
 } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import { CRMBooking, PaymentMethod } from '@/types/crm';
 import { folioForBooking } from '@/lib/folio-links';
 import { SERVICE_GROUP_NAMES, serviceGroup } from '@/lib/guest-bills';
 import FolioLinesPanel from './FolioLinesPanel';
+import AddChargeModal from './AddChargeModal';
+import { canAddDeskCharges } from '@/lib/desk-charges';
+import { todayInIST } from '@/lib/tariff-calculator';
+import { BACKDATE_REASON_MIN, backdatedStampProblem, isBackdatedStamp, istLocalToIso, isoToIstLocal } from '@/lib/backdated-rules';
 
 interface GuestCheckoutModalProps {
   isOpen: boolean;
@@ -43,6 +49,7 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
     showToast,
   } = useCRM();
   const isManager = currentUser?.role === 'manager';
+  const isAdmin = currentUser?.role === 'admin';
 
   // Find folio for this booking
   const folio = useMemo(() => folioForBooking(folios, booking), [folios, booking]);
@@ -61,6 +68,19 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
   const [isSettledSuccess, setIsSettledSuccess] = useState(false);
   const [dueAfterCheckout, setDueAfterCheckout] = useState(0);
   const [signOff, setSignOff] = useState(false);
+  // Food bill at checkout (dine-in menu items the guest had)
+  const [foodBillOpen, setFoodBillOpen] = useState(false);
+  // Admin: the guest left earlier and the desk did not check them out at the time
+  const [leftEarlier, setLeftEarlier] = useState(false);
+  const [leftAt, setLeftAt] = useState('');
+  const [leftReason, setLeftReason] = useState('');
+
+  React.useEffect(() => {
+    if (!booking) return;
+    setLeftEarlier(false);
+    setLeftReason('');
+    setLeftAt(booking.checkOutDate <= todayInIST() ? `${booking.checkOutDate}T11:00` : isoToIstLocal(new Date()));
+  }, [booking?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sync default collection amount when folio changes
   React.useEffect(() => {
@@ -77,6 +97,18 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
     isManager && booking.bookingStatus !== 'cancelled' && (booking.bookingStatus !== 'checked_out' || balanceDue > 0);
   const amountNow = isManager ? Number(collectionAmount) || 0 : 0;
   const leftDue = Math.max(0, Math.round((balanceDue - amountNow) * 100) / 100);
+  const canAddFoodBill = isInHouse && canAddDeskCharges(currentUser?.role);
+
+  const leftIso = isAdmin && leftEarlier ? istLocalToIso(leftAt) : null;
+  // Only an earlier time counts as back-dated; a time within a few minutes of now is just now.
+  const leftBackdated = Boolean(leftIso && isBackdatedStamp(leftIso));
+  const leftProblem =
+    isAdmin && leftEarlier
+      ? !leftIso
+        ? 'Enter the date and time the guest left.'
+        : backdatedStampProblem('check_out', leftIso, booking) ||
+          (leftBackdated && leftReason.trim().length < BACKDATE_REASON_MIN ? 'Write the reason for the earlier check-out time.' : null)
+      : null;
 
   /** Manager records a signed collection without checking the guest out (advance / part payment). */
   const handleCollectOnly = () => {
@@ -116,6 +148,10 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
       alert('Collection amount cannot be negative.');
       return;
     }
+    if (leftProblem) {
+      showToast(leftProblem, 'error');
+      return;
+    }
     const amountToCollect = isManager ? Number(collectionAmount) || 0 : 0;
     if (amountToCollect > 0 && !signOff) {
       showToast('Tick the confirmation to sign the amount collected.', 'error');
@@ -142,6 +178,7 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
         managerId: activeManager.id,
         managerName: activeManager.fullName,
         signOffConfirmed: signOff,
+        ...(leftBackdated && leftIso ? { checkedOutAt: leftIso, backdateReason: leftReason.trim() } : {}),
       });
 
       setDueAfterCheckout(Math.max(0, Math.round((balanceDue - amountToCollect) * 100) / 100));
@@ -161,6 +198,7 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
   };
 
   return (
+    <>
     <div
       className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
       onClick={onClose}
@@ -237,6 +275,26 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
 
           {/* The bill exactly as stored, with the desk actions */}
           <FolioLinesPanel folio={folio} booking={booking} />
+
+          {canAddFoodBill && !isSettledSuccess && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="text-xs text-forest-900">
+                <p className="font-bold flex items-center gap-1.5">
+                  <UtensilsCrossed className="w-4 h-4 text-amber-700" /> Food not on the bill yet?
+                </p>
+                <p className="text-[11px] text-forest-700">
+                  Add what the guest had from the dine-in menu. It is billed at menu prices and not sent to the kitchen.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFoodBillOpen(true)}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#142820] hover:bg-[#1E3A2F] text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0"
+              >
+                <Plus className="w-4 h-4" /> Add food bill
+              </button>
+            </div>
+          )}
 
           {(folio?.pendingTotal || 0) > 0 && booking.bookingStatus === 'checked_in' && (
             <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 flex gap-2">
@@ -404,6 +462,47 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
                 </div>
               )}
 
+              {isAdmin && isInHouse && (
+                <div className="space-y-2 p-4 rounded-2xl border border-amber-200 bg-amber-50/60 text-xs">
+                  <label className="flex items-center gap-2 font-bold text-forest-950 cursor-pointer">
+                    <input type="checkbox" checked={leftEarlier} onChange={(e) => setLeftEarlier(e.target.checked)} />
+                    <History className="w-4 h-4 text-amber-700" /> Guest left earlier (admin)
+                  </label>
+                  {leftEarlier && (
+                    <>
+                      <p className="text-amber-900">
+                        Records the check-out at the time the guest actually left. The room is released from that day. Saved with your name and
+                        the reason.
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="flex flex-col gap-1 font-bold text-forest-700">
+                          Left on (India time)
+                          <input
+                            type="datetime-local"
+                            value={leftAt}
+                            min={booking.checkedInAt ? isoToIstLocal(booking.checkedInAt) : `${booking.checkInDate}T00:00`}
+                            max={isoToIstLocal(new Date())}
+                            onChange={(e) => setLeftAt(e.target.value)}
+                            className="w-full px-3 py-2 text-xs border border-sand-300 rounded-xl bg-white focus:ring-2 focus:ring-[#25479E] focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex flex-col gap-1 font-bold text-forest-700">
+                          Reason *
+                          <input
+                            value={leftReason}
+                            onChange={(e) => setLeftReason(e.target.value)}
+                            maxLength={300}
+                            placeholder="e.g. left early morning, checkout not pressed"
+                            className="w-full px-3 py-2 text-xs border border-sand-300 rounded-xl bg-white focus:ring-2 focus:ring-[#25479E] focus:outline-none"
+                          />
+                        </label>
+                      </div>
+                      {leftProblem && <p className="text-rose-700 font-semibold">{leftProblem}</p>}
+                    </>
+                  )}
+                </div>
+              )}
+
               {/* Action Buttons */}
               {isInHouse && !canCollect && balanceDue > 0 && (
                 <div>
@@ -456,7 +555,7 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
                 {isInHouse && (
                 <button
                   type="submit"
-                  disabled={isProcessing}
+                  disabled={isProcessing || Boolean(leftProblem)}
                   className="w-full sm:w-auto min-h-[46px] px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-500 hover:to-teal-600 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center space-x-2 cursor-pointer active:scale-95 disabled:opacity-50"
                 >
                   <CheckCircle2 className="w-4 h-4 text-emerald-200" />
@@ -469,6 +568,8 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
                         : `Check out (₹${leftDue.toLocaleString('en-IN')} stays due)`
                       : amountNow > 0
                       ? `Collect ₹${amountNow.toLocaleString('en-IN')} & Check out`
+                      : leftBackdated
+                      ? 'Check out at the earlier time'
                       : 'Complete Checkout & Release Room'}
                   </span>
                 </button>
@@ -640,5 +741,7 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
         </div>
       </div>
     </div>
+    {foodBillOpen && booking && <AddChargeModal booking={booking} foodBill onClose={() => setFoodBillOpen(false)} />}
+    </>
   );
 }

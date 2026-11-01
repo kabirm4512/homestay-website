@@ -31,6 +31,7 @@ import { CRMBooking, GuestFolio } from '@/types/crm';
 import GuestCheckoutModal from './GuestCheckoutModal';
 import BackdatedBookingForm from './BackdatedBookingForm';
 import AddChargeModal from './AddChargeModal';
+import CheckInModal from './tape/CheckInModal';
 import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
 import { todayInIST } from '@/lib/tariff-calculator';
 import { dispatchesForBooking, folioForBooking, ordersForBooking } from '@/lib/folio-links';
@@ -96,6 +97,8 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
   const [selectedBookingForCheckout, setSelectedBookingForCheckout] = useState<CRMBooking | null>(null);
   const [inspectBooking, setInspectBooking] = useState<CRMBooking | null>(null);
   const [addingTo, setAddingTo] = useState<CRMBooking | null>(null);
+  /** Admins check in through the full check-in form (ID, and an earlier arrival time if needed). */
+  const [checkInFor, setCheckInFor] = useState<CRMBooking | null>(null);
   const canAddItems = canAddDeskCharges(currentUser?.role);
 
   // "Today" follows the clock (a tab left open overnight moves to the new day)
@@ -541,6 +544,10 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                     {(b.bookingStatus === 'confirmed' || b.bookingStatus === 'hold') && b.checkInDate <= todayStr && (
                       <button
                         onClick={() => {
+                          if (isAdmin) {
+                            setCheckInFor(b);
+                            return;
+                          }
                           checkInRoom(b.id, {
                             id: currentUser?.id || 'staff-1',
                             name: currentUser?.fullName || 'Duty Manager',
@@ -746,6 +753,7 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
       )}
 
       {addingTo && <AddChargeModal booking={addingTo} onClose={() => setAddingTo(null)} />}
+      <CheckInModal booking={checkInFor} onClose={() => setCheckInFor(null)} />
 
       {/* Guest Checkout Modal Instance */}
       {selectedBookingForCheckout && (

@@ -75,6 +75,8 @@ const Order = z.object({
     .optional(),
   celebrationId: z.string().max(100).optional(),
   notes: z.string().max(500).optional(),
+  /** Desk only: a food bill at checkout for food already served (see placeFoodOrder). */
+  manualBill: z.boolean().optional(),
 });
 
 /**
@@ -103,6 +105,7 @@ export const POST = handler('orders.create', async (request: Request) => {
     actor,
     ip,
     staff,
+    manualBill: body.manualBill,
   });
   return ok(result, { status: 201 });
 });

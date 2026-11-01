@@ -10,6 +10,7 @@ import { getRecord, listRecords, upsertRecord, deleteRecord } from './repos/reco
 import { normalizeCategoryId, todayInIST } from '@/lib/tariff-calculator';
 import { blockIsActive, bookingTakesRoom, checkInProblem, holdExpiryFromHours, holdLabel, rangesOverlap, validateHoldInput, HoldInput } from '@/lib/tape-rules';
 import type { Tx } from './db';
+import { BACKDATE_REASON_MIN, backdatedStampProblem, formatIST, isBackdatedStamp, isFutureStamp } from '@/lib/backdated-rules';
 
 /**
  * The tape chart's three desk flows, each with its own server rules:
@@ -33,6 +34,10 @@ export interface CheckInInput {
   idDocumentBackUrl?: string;
   adultsCount?: number;
   childrenCount?: number;
+  /** Admin only: when the guest actually arrived, if earlier than now (ISO time). */
+  checkedInAt?: string;
+  /** Required with an earlier check-in time. */
+  backdateReason?: string;
 }
 
 /**
@@ -59,10 +64,35 @@ export async function checkInBooking(bookingId: string, input: CheckInInput, sta
     listCrmBookings(),
     listRecords<RoomBlock>('roomBlocks', { limit: 1000 }),
   ]);
-  const problem = checkInProblem(candidate, { room, bookings, blocks });
+  // Admin back-dated check-in: the guest arrived earlier and the desk did not record it.
+  // The rules are checked for the night they arrived; the time itself is checked again
+  // (dates, not in the future, reason) when the booking is saved.
+  const nowDate = new Date();
+  if (isFutureStamp(input.checkedInAt, nowDate)) throw new HttpError(400, 'The check-in time cannot be in the future.', 'BACKDATED_TIME');
+  const backdated = Boolean(input.checkedInAt) && isBackdatedStamp(input.checkedInAt, nowDate);
+  if (backdated && staff.role !== 'admin') {
+    throw new HttpError(403, 'Only an admin can record an earlier check-in time.', 'BACKDATED_ADMIN_ONLY');
+  }
+  const reason = (input.backdateReason || '').trim();
+  if (backdated && reason.length < BACKDATE_REASON_MIN) {
+    throw new HttpError(400, 'Write the reason for the earlier check-in time.', 'REASON_REQUIRED');
+  }
+  const arrivalDay = backdated ? todayInIST(new Date(input.checkedInAt as string)) : todayInIST(nowDate);
+  if (backdated) {
+    const timeProblem = backdatedStampProblem('check_in', input.checkedInAt, booking, nowDate);
+    if (timeProblem) throw new HttpError(400, timeProblem, 'BACKDATED_TIME');
+  }
+  const problem = checkInProblem(candidate, {
+    // "Out of service" is the room's state today; it says nothing about a night already past.
+    room: backdated && arrivalDay < todayInIST(nowDate) ? null : room,
+    bookings,
+    blocks,
+    today: arrivalDay,
+    now: nowDate,
+  });
   if (problem) throw new HttpError(problem.code === 'ID_REQUIRED' ? 400 : 409, problem.message, problem.code);
 
-  const now = new Date().toISOString();
+  const now = backdated ? new Date(input.checkedInAt as string).toISOString() : nowDate.toISOString();
   const hasNewId = Boolean(input.idNumber || input.idDocumentUrl);
   const next: CRMBooking = {
     ...candidate,
@@ -71,12 +101,13 @@ export async function checkInBooking(bookingId: string, input: CheckInInput, sta
     checkedInAt: now,
     checkedInByManagerId: staff.id,
     checkedInByManagerName: staff.fullName,
+    ...(backdated ? { checkInBackdateReason: reason.slice(0, 300) } : {}),
     adultsCount: input.adultsCount && input.adultsCount > 0 ? Math.min(20, Math.round(input.adultsCount)) : booking.adultsCount,
     childrenCount: input.childrenCount !== undefined && input.childrenCount >= 0 ? Math.min(20, Math.round(input.childrenCount)) : booking.childrenCount,
     documentStatus: booking.documentStatus === 'verified' ? 'verified' : hasNewId || booking.documentStatus === 'submitted' ? 'submitted' : booking.documentStatus,
     guest: { ...guest, documentStatus: booking.documentStatus === 'verified' ? 'verified' : hasNewId ? 'submitted' : guest.documentStatus },
   };
-  const { before, after } = await upsertCrmBooking(next, actor, { role: staff.role, actorName: staff.fullName });
+  const { before, after, stampReason } = await upsertCrmBooking(next, actor, { role: staff.role, actorName: staff.fullName });
 
   let roomAfter: PhysicalRoom | null = null;
   if (room) roomAfter = (await upsertPhysicalRoom({ ...room, currentStatus: 'checked_in' })).after;
@@ -90,11 +121,13 @@ export async function checkInBooking(bookingId: string, input: CheckInInput, sta
       bookingReference: after.bookingReference,
       roomNumber: after.roomNumber,
       guestName: after.guest?.fullName,
-      notes: `Guest checked into Room ${after.roomNumber}${before?.bookingStatus === 'hold' ? ' (from a hold)' : ''}. In-room QR activated.`,
+      notes: `Guest checked into Room ${after.roomNumber}${before?.bookingStatus === 'hold' ? ' (from a hold)' : ''}.${
+        stampReason ? ` Check-in time recorded as ${formatIST(after.checkedInAt as string)} by an admin: ${reason.slice(0, 200)}.` : ''
+      } In-room QR activated.`,
     },
     actor
   );
-  await audit({ actor, action: 'check_in', entity: 'booking', entityId: after.id, before, after, ip });
+  await audit({ actor, action: stampReason ? 'backdated_check_in' : 'check_in', entity: 'booking', entityId: after.id, before, after, ip, ...(stampReason ? { reason: stampReason } : {}) });
   return { booking: after, room: roomAfter, activityLog: log };
 }
 

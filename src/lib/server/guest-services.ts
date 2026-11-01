@@ -113,16 +113,27 @@ export async function placeFoodOrder(input: {
   actor: string;
   ip?: string;
   staff?: DeskStaff;
+  /**
+   * Desk only: a food bill written at checkout for food the guest has already had (dine-in
+   * menu prices). It goes on the bill as served: the kitchen is not asked to cook it.
+   */
+  manualBill?: boolean;
 }): Promise<{ order: FoodOrder; folio: GuestFolio; activity?: ManagerActivityLog }> {
   const { staff } = input;
+  if (input.manualBill && !staff) throw new HttpError(403, 'Only a manager or admin can add a food bill.', 'FORBIDDEN');
+  const manualBill = Boolean(input.manualBill && staff);
   requireCanOrder(input.booking, staff);
+  if (manualBill && input.booking.bookingStatus !== 'checked_in') {
+    throw new HttpError(409, 'A food bill can be added at checkout only while the guest is checked in.', 'BOOKING_NOT_OPEN');
+  }
   const menu = await listRecords<MenuItem>('menuItems');
   const byId = new Map(menu.map((m) => [m.id, m]));
   const items: FoodOrderItem[] = [];
   for (const it of input.items) {
     const m = byId.get(it.menuItemId);
     if (!m) throw new HttpError(400, 'One of the dishes is no longer on the menu. Please refresh.');
-    if (!m.isAvailable) throw new HttpError(409, `${m.name} is not available right now.`, 'UNAVAILABLE');
+    // A food bill records what was already served, so a dish marked unavailable today still counts.
+    if (!m.isAvailable && !manualBill) throw new HttpError(409, `${m.name} is not available right now.`, 'UNAVAILABLE');
     const quantity = Math.max(1, Math.min(20, Math.floor(it.quantity)));
     items.push({
       id: `oi-${crypto.randomUUID()}`,
@@ -148,8 +159,9 @@ export async function placeFoodOrder(input: {
     bookingId: input.booking.id,
     folioId,
     guestName: input.booking.guest?.fullName || 'Guest',
-    // A manager placing it is the approval: it goes straight to the kitchen.
-    status: staff ? 'accepted_kitchen' : 'pending_manager_approval',
+    // A manager placing it is the approval: it goes straight to the kitchen. A food bill
+    // written at checkout is for food already served, so it is recorded as delivered.
+    status: manualBill ? 'delivered' : staff ? 'accepted_kitchen' : 'pending_manager_approval',
     specialInstructions: input.specialInstructions?.slice(0, 500),
     subtotal,
     deliveryCharge: 0,
@@ -161,30 +173,41 @@ export async function placeFoodOrder(input: {
     ...(staff
       ? { approvedByManagerId: staff.id, approvedByManagerName: staff.fullName, approvedAt: now, placedByStaffId: staff.id, placedByStaffName: staff.fullName }
       : {}),
+    ...(manualBill ? { manualBill: true } : {}),
   };
   await upsertRecord('foodOrders', order, input.actor);
+  const itemList = items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ');
   const updatedFolio = await postCharge(
     input.booking,
     {
       category: 'food_beverage',
       ...lineStamp(staff),
-      title: `Food Order #${order.orderNumber} (${items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')})`,
+      title: manualBill ? `Food bill #${order.orderNumber} (${itemList})` : `Food Order #${order.orderNumber} (${itemList})`,
       amount: subtotal,
       sourceReferenceType: 'food_order',
       sourceReferenceId: order.id,
     },
     input.actor
   );
-  await raiseStaffAlert({
-    type: 'order',
-    roomNumber: order.roomNumber,
-    guestName: order.guestName,
-    orderDetails: `${items.map((i) => `${i.quantity}x ${i.itemName}`).join(', ')}${order.specialInstructions ? ` (${order.specialInstructions})` : ''}${addedBy(staff)}`,
-    totalAmount: subtotal,
-    chargePosted: Boolean(staff),
-  });
+  if (!manualBill) {
+    // Food to cook: the kitchen and front desk are alerted. A food bill needs no cooking.
+    await raiseStaffAlert({
+      type: 'order',
+      roomNumber: order.roomNumber,
+      guestName: order.guestName,
+      orderDetails: `${itemList}${order.specialInstructions ? ` (${order.specialInstructions})` : ''}${addedBy(staff)}`,
+      totalAmount: subtotal,
+      chargePosted: Boolean(staff),
+    });
+  }
   await audit({ actor: input.actor, action: 'create', entity: 'foodOrders', entityId: order.id, after: order, ip: input.ip });
-  const activity = await logDeskCharge(staff, input.booking, subtotal, `Added food order #${order.orderNumber} to the bill.`, input.actor);
+  const activity = await logDeskCharge(
+    staff,
+    input.booking,
+    subtotal,
+    manualBill ? `Added food bill #${order.orderNumber} at checkout (${itemList}).` : `Added food order #${order.orderNumber} to the bill.`,
+    input.actor
+  );
   return { order, folio: updatedFolio, activity };
 }
 

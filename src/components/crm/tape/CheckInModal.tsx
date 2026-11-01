@@ -1,11 +1,13 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertCircle, LogIn, Upload, X } from 'lucide-react';
+import { AlertCircle, History, LogIn, Upload, X } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import type { CRMBooking } from '@/types/crm';
 import { readDocumentFile } from '@/lib/image-upload';
 import { checkInProblem, hasGuestId } from '@/lib/tape-rules';
+import { todayInIST } from '@/lib/tariff-calculator';
+import { BACKDATE_REASON_MIN, backdatedStampProblem, isBackdatedStamp, istLocalToIso, isoToIstLocal } from '@/lib/backdated-rules';
 
 const ID_TYPES = ['Aadhaar Card', 'Passport', 'Driving Licence', 'Voter ID', 'PAN Card', 'Inner Line Permit', 'Other'];
 
@@ -14,7 +16,12 @@ const ID_TYPES = ['Aadhaar Card', 'Passport', 'Driving Licence', 'Voter ID', 'PA
  * offered, so the whole party is checked in in one go. The guest's ID is required.
  */
 export default function CheckInModal({ booking, onClose, onDone }: { booking: CRMBooking | null; onClose: () => void; onDone?: () => void }) {
-  const { bookings, rooms, roomBlocks, checkInBooking, showToast } = useCRM();
+  const { bookings, rooms, roomBlocks, checkInBooking, showToast, currentUser } = useCRM();
+  const isAdmin = currentUser?.role === 'admin';
+  // Admin: the guest arrived earlier and the desk did not record it at the time.
+  const [earlier, setEarlier] = useState(false);
+  const [arrivedAt, setArrivedAt] = useState('');
+  const [earlierReason, setEarlierReason] = useState('');
   const [selected, setSelected] = useState<string[]>([]);
   const [idType, setIdType] = useState('Aadhaar Card');
   const [idNumber, setIdNumber] = useState('');
@@ -38,16 +45,35 @@ export default function CheckInModal({ booking, onClose, onDone }: { booking: CR
     setSaving(false);
     setFailed([]);
     setSelected(party.map((b) => b.id));
+    setEarlier(false);
+    setEarlierReason('');
+    const today = todayInIST();
+    setArrivedAt(booking.checkInDate < today ? `${booking.checkInDate}T12:00` : isoToIstLocal(new Date()));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [booking?.id]);
 
   if (!booking) return null;
 
-  const problemFor = (b: CRMBooking) =>
-    checkInProblem(
+  const today = todayInIST();
+  const arrivedIso = isAdmin && earlier ? istLocalToIso(arrivedAt) : null;
+  // Only an earlier time counts as back-dated; a time within a few minutes of now is just now.
+  const backdated = Boolean(arrivedIso && isBackdatedStamp(arrivedIso));
+  const arrivalDay = backdated && arrivedIso ? todayInIST(new Date(arrivedIso)) : today;
+  const earlierProblem = isAdmin && earlier
+    ? !arrivedIso
+      ? 'Enter the date and time the guest arrived.'
+      : backdatedStampProblem('check_in', arrivedIso, booking) ||
+        (backdated && earlierReason.trim().length < BACKDATE_REASON_MIN ? 'Write the reason for the earlier check-in time.' : null)
+    : null;
+
+  const problemFor = (b: CRMBooking) => {
+    const room = rooms.find((r) => r.id === b.roomId);
+    return checkInProblem(
       { ...b, guest: { ...b.guest, idNumber: idNumber || b.guest.idNumber, idDocumentUrl: idFront || b.guest.idDocumentUrl } },
-      { room: rooms.find((r) => r.id === b.roomId), bookings, blocks: roomBlocks }
+      // Checked for the night the guest arrived; "out of service" is about today only.
+      { room: backdated && arrivalDay < today ? null : room, bookings, blocks: roomBlocks, today: arrivalDay }
     );
+  };
   const hasId = hasGuestId({ idNumber: idNumber || booking.guest.idNumber, idDocumentUrl: idFront || booking.guest.idDocumentUrl });
 
   const onFile = async (e: React.ChangeEvent<HTMLInputElement>, set: (v: string) => void) => {
@@ -72,6 +98,7 @@ export default function CheckInModal({ booking, onClose, onDone }: { booking: CR
         idNumber: idNumber.trim() || undefined,
         idDocumentUrl: idFront || undefined,
         idDocumentBackUrl: idBack || undefined,
+        ...(backdated && arrivedIso ? { checkedInAt: arrivedIso, backdateReason: earlierReason.trim() } : {}),
       });
       if (!ok) bad.push(`Room ${b.roomNumber}`);
     }
@@ -84,7 +111,7 @@ export default function CheckInModal({ booking, onClose, onDone }: { booking: CR
   };
 
   const field = 'w-full text-xs p-2.5 rounded-xl border border-sand-300 bg-white';
-  const ready = selected.length > 0 && hasId && selected.every((id) => {
+  const ready = selected.length > 0 && hasId && !earlierProblem && selected.every((id) => {
     const b = party.find((x) => x.id === id);
     return b && !problemFor(b);
   });
@@ -158,6 +185,47 @@ export default function CheckInModal({ booking, onClose, onDone }: { booking: CR
             {!hasId && <p className="text-blue-800">Add the ID number or a photo to check in.</p>}
           </div>
 
+          {isAdmin && (
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3 space-y-2">
+              <label className="flex items-center gap-2 font-bold cursor-pointer">
+                <input type="checkbox" checked={earlier} onChange={(e) => setEarlier(e.target.checked)} />
+                <History className="w-4 h-4 text-amber-700" /> Guest arrived earlier (admin)
+              </label>
+              {!earlier && party.some((b) => problemFor(b)?.code === 'STAY_OVER') && (
+                <p className="text-amber-900">This stay’s dates are over. If the guest did stay, tick this and enter when they arrived.</p>
+              )}
+              {earlier && (
+                <>
+                  <p className="text-amber-900">Records the check-in at the time the guest actually arrived. Saved with your name and the reason.</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className="flex flex-col gap-1 font-semibold">
+                      Arrived on (India time)
+                      <input
+                        type="datetime-local"
+                        value={arrivedAt}
+                        min={`${booking.checkInDate}T00:00`}
+                        max={isoToIstLocal(new Date())}
+                        onChange={(e) => setArrivedAt(e.target.value)}
+                        className={field}
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 font-semibold">
+                      Reason *
+                      <input
+                        value={earlierReason}
+                        onChange={(e) => setEarlierReason(e.target.value)}
+                        maxLength={300}
+                        placeholder="e.g. arrived late night, desk closed"
+                        className={field}
+                      />
+                    </label>
+                  </div>
+                  {earlierProblem && <p className="text-rose-700">{earlierProblem}</p>}
+                </>
+              )}
+            </div>
+          )}
+
           {failed.length > 0 && (
             <p className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-rose-800 flex gap-1.5" role="alert">
               <AlertCircle className="w-4 h-4 shrink-0" /> Not checked in: {failed.join(', ')}. See the error message for the reason.
@@ -170,7 +238,7 @@ export default function CheckInModal({ booking, onClose, onDone }: { booking: CR
             Cancel
           </button>
           <button type="button" disabled={!ready || saving} onClick={submit} className="px-5 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-600 text-white font-bold text-xs disabled:opacity-50">
-            {saving ? 'Checking in…' : `Check in ${selected.length > 1 ? `${selected.length} rooms` : 'room'}`}
+            {saving ? 'Checking in…' : `Check in ${selected.length > 1 ? `${selected.length} rooms` : 'room'}${backdated ? ' (earlier time)' : ''}`}
           </button>
         </div>
       </div>

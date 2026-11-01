@@ -11,7 +11,15 @@ import { listPhysicalRooms } from './physical-rooms';
 import { listRoomCategories } from './rooms';
 import { persistDataUrl } from './files';
 import { clampHoldExpiry, hasGuestId, holdLabel } from '@/lib/tape-rules';
-import { changesPast, checkedOutUntil } from '@/lib/backdated-rules';
+import {
+  BACKDATE_REASON_MIN,
+  backdatedStampProblem,
+  changesPast,
+  checkedOutUntil,
+  formatIST,
+  isBackdatedStamp,
+  isFutureStamp,
+} from '@/lib/backdated-rules';
 
 /**
  * Bookings: website requests (kind 'web', type Booking) and front-desk bookings
@@ -392,6 +400,8 @@ export interface CrmBookingWriteOptions {
 export interface CrmBookingWriteResult {
   before: CRMBooking | null;
   after: CRMBooking;
+  /** Set when an admin recorded the check-in or check-out at an earlier time (for the audit row). */
+  stampReason?: string;
   /** Expired holds on the same room and nights that this booking released (their room lines are voided). */
   releasedHolds: CRMBooking[];
 }
@@ -432,6 +442,9 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
     }
     // A completed past stay entered (or corrected) by an admin: it held its room on those nights.
     const historical = Boolean(opts.backdated) && status === 'checked_out';
+
+    // Check-in / check-out times: server time, unless an admin back-dates one with a reason.
+    const stamps = opts.backdated ? { fields: {} } : resolveStamps(before, input, status, { checkIn, checkOut }, opts.role, now);
 
     // Hold expiry. A new hold gets the requested expiry (clamped) or the default; an existing
     // hold keeps its stored expiry unless a hold action moves it. Any other status has none.
@@ -607,7 +620,10 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
 
     const physical = input.roomId ? await tx<{ category_id: string }[]>`select category_id from pms.physical_rooms where id = ${input.roomId}` : [];
     const categoryId = physical[0]?.category_id || normalizeCategoryId(input.roomId || '');
-    const after: CRMBooking = { ...input, guest, bookingReference: reference, bookingStatus: status, checkInDate: checkIn, checkOutDate: checkOut };
+    const after: CRMBooking = { ...input, ...stamps.fields, guest, bookingReference: reference, bookingStatus: status, checkInDate: checkIn, checkOutDate: checkOut };
+    for (const key of Object.keys(stamps.fields) as (keyof CRMBooking)[]) {
+      if (after[key] === undefined) delete after[key];
+    }
     if (holdExpires) after.holdExpiresAt = holdExpires.toISOString();
     else delete after.holdExpiresAt;
 
@@ -624,7 +640,7 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
     } catch (err) {
       throw guardError(err);
     }
-    return { before, after, releasedHolds };
+    return { before, after, releasedHolds, ...(stamps.reason ? { stampReason: stamps.reason } : {}) };
   };
 
   // In the caller's transaction, the caller voids released holds' lines after it commits.
@@ -635,6 +651,69 @@ export async function upsertCrmBooking(input: CRMBooking, actor: string, opts: C
 }
 
 /** Released holds: void their room lines (any advance stays as a credit), outside the inventory lock. */
+type StampField = 'checkedInAt' | 'checkedOutAt' | 'checkInBackdateReason' | 'checkOutBackdateReason';
+const STAMPS = [
+  { kind: 'check_in', status: 'checked_in', at: 'checkedInAt', why: 'checkInBackdateReason', label: 'Check-in' },
+  { kind: 'check_out', status: 'checked_out', at: 'checkedOutAt', why: 'checkOutBackdateReason', label: 'Check-out' },
+] as const;
+
+/**
+ * The check-in and check-out times a save may write. A device never sets them freely:
+ * - when the booking enters checked in / checked out, the time is the server's "now";
+ * - an admin may give an earlier time with a reason (the desk forgot to press the button),
+ *   checked against the stay's dates (backdatedStampProblem);
+ * - otherwise the stored times are kept (an old device copy cannot move them).
+ * Saves with no staff role (imports, scripts) and the admin back-dated form keep their own.
+ */
+function resolveStamps(
+  before: CRMBooking | null,
+  input: CRMBooking,
+  status: string,
+  dates: { checkIn: string; checkOut: string },
+  role: StaffRole | undefined,
+  now: Date
+): { fields: Partial<Pick<CRMBooking, StampField>>; reason?: string } {
+  if (!role) return { fields: {} };
+  const fields: Partial<Pick<CRMBooking, StampField>> = {};
+  const reasons: string[] = [];
+  for (const s of STAMPS) {
+    const entering = status === s.status && before?.bookingStatus !== s.status;
+    if (!entering) {
+      // Kept as stored. A new booking that is not checking in/out has none yet.
+      fields[s.at] = before ? before[s.at] : undefined;
+      fields[s.why] = before ? before[s.why] : undefined;
+      continue;
+    }
+    if (s.kind === 'check_in' && before?.bookingStatus === 'checked_out') {
+      // Admin re-opening a finished stay: the guest's original check-in time stands.
+      fields.checkedInAt = before.checkedInAt;
+      fields.checkInBackdateReason = before.checkInBackdateReason;
+      continue;
+    }
+    const claimed = input[s.at];
+    const reason = (input[s.why] || '').trim();
+    if (role === 'admin' && reason && isFutureStamp(claimed, now)) {
+      throw new HttpError(400, `The ${s.label.toLowerCase()} time cannot be in the future.`, 'BACKDATED_TIME');
+    }
+    if (role === 'admin' && reason && isBackdatedStamp(claimed, now)) {
+      if (reason.length < BACKDATE_REASON_MIN) {
+        throw new HttpError(400, `Write the reason for the earlier ${s.label.toLowerCase()} time.`, 'REASON_REQUIRED');
+      }
+      const checkedInAt = s.kind === 'check_out' ? fields.checkedInAt ?? before?.checkedInAt : undefined;
+      const problem = backdatedStampProblem(s.kind, claimed, { checkInDate: dates.checkIn, checkOutDate: dates.checkOut, checkedInAt }, now);
+      if (problem) throw new HttpError(400, problem, 'BACKDATED_TIME');
+      fields[s.at] = new Date(claimed as string).toISOString();
+      fields[s.why] = reason.slice(0, 300);
+      reasons.push(`${s.label} recorded at ${formatIST(fields[s.at] as string)} (entered ${formatIST(now)}): ${reason.slice(0, 300)}`);
+    } else {
+      // Managers (and admins giving no earlier time) check in/out at the server's time.
+      fields[s.at] = now.toISOString();
+      fields[s.why] = undefined;
+    }
+  }
+  return { fields, ...(reasons.length ? { reason: reasons.join(' · ') } : {}) };
+}
+
 export async function voidReleasedHoldLines(result: CrmBookingWriteResult, actor: string, actorName?: string): Promise<void> {
   if (result.releasedHolds.length === 0) return;
   const { voidRoomLinesForCancelled } = await import('../booking-actions');

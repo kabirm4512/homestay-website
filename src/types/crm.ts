@@ -149,6 +149,10 @@ export interface CRMBooking {
   noShow?: boolean;
   /** Why the guest left with money still due (required when checking out with a balance). */
   checkoutNote?: string;
+  /** Admin recorded the check-in at an earlier time than it was entered: why (server-checked). */
+  checkInBackdateReason?: string;
+  /** Admin recorded the check-out at an earlier time than it was entered: why (server-checked). */
+  checkOutBackdateReason?: string;
   /** Child ages (for "children stay free under age X"). */
   childAges?: number[];
   /** Website request this front-desk booking fulfils (so inventory is not counted twice). */
@@ -303,6 +307,8 @@ export interface FoodOrder {
   /** Set when a manager added the order from the CRM for the guest (server-stamped). */
   placedByStaffId?: string;
   placedByStaffName?: string;
+  /** A food bill written at checkout for food already served (not sent to the kitchen). */
+  manualBill?: boolean;
 }
 
 export interface RouteModifier {

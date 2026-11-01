@@ -44,6 +44,7 @@ import { recalculateFolioTotals, apportionTax, accommodationGstForTotal } from '
 import { DEFAULT_GST_CONFIG, GstConfig } from '@/lib/gst';
 import { rentalRate, transferRate } from '@/lib/transport-pricing';
 import { DeskItemInput, deskItemRequest } from '@/lib/desk-charges';
+import { formatIST } from '@/lib/backdated-rules';
 
 type SyncCollectionName =
   | 'physicalRooms'
@@ -180,6 +181,10 @@ interface CRMContextType {
       managerName: string;
       /** The manager ticked the sign-off for the amount collected. */
       signOffConfirmed?: boolean;
+      /** Admin only: when the guest actually left, if earlier than now (ISO). The server checks it. */
+      checkedOutAt?: string;
+      /** Required with an earlier check-out time. */
+      backdateReason?: string;
     }
   ) => void;
   checkInRoom: (bookingId: string, managerInfo?: { id: string; name: string }) => void;
@@ -254,7 +259,20 @@ interface CRMContextType {
   extendRoomHold: (holdId: string, change: { hours?: number; untilReleased?: boolean; group?: boolean }) => Promise<boolean>;
   releaseRoomHold: (holdId: string, group?: boolean) => Promise<boolean>;
   /** Check-in through the server's check-in rules (date, room, in-house guest, ID). */
-  checkInBooking: (bookingId: string, details?: { idType?: string; idNumber?: string; idDocumentUrl?: string; idDocumentBackUrl?: string; adultsCount?: number; childrenCount?: number }) => Promise<boolean>;
+  checkInBooking: (
+    bookingId: string,
+    details?: {
+      idType?: string;
+      idNumber?: string;
+      idDocumentUrl?: string;
+      idDocumentBackUrl?: string;
+      adultsCount?: number;
+      childrenCount?: number;
+      /** Admin only: when the guest actually arrived, if earlier than now (ISO). */
+      checkedInAt?: string;
+      backdateReason?: string;
+    }
+  ) => Promise<boolean>;
   /** Can all these rooms be booked for these dates? Returns one message per problem (empty = fine). */
   checkGroupRooms: (input: { roomIds: string[]; checkInDate: string; checkOutDate: string; fromHoldIds?: string[]; checkInNow?: boolean }) => Promise<{ roomId: string; message: string }[] | null | 'unavailable'>;
   /** The shareable booking-voucher link (absolute URL) for a booking and its group. */
@@ -1526,9 +1544,15 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
       managerId: string;
       managerName: string;
       signOffConfirmed?: boolean;
+      checkedOutAt?: string;
+      backdateReason?: string;
     }
   ) => {
     const bk = bookings.find((b) => b.id === bookingId);
+    // Admin back-dated check-out: recorded at the time the guest left (the server re-checks it).
+    const leftAt = currentUser?.role === 'admin' && checkoutData.checkedOutAt && checkoutData.backdateReason?.trim()
+      ? { at: checkoutData.checkedOutAt, reason: checkoutData.backdateReason.trim().slice(0, 300) }
+      : null;
     if (!bk) return;
 
     const targetFolio = folioForBooking(folios, bk);
@@ -1569,6 +1593,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
 
     // 3. Mark booking as checked out
     const now = new Date().toISOString();
+    const checkedOutAt = leftAt ? leftAt.at : now;
     setBookings((prev) => {
       const updated = prev.map((b) =>
         b.id === bookingId
@@ -1576,10 +1601,11 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
               ...b,
               tapeStatus: 'available' as const,
               bookingStatus: 'checked_out' as const,
-              checkedOutAt: now,
+              checkedOutAt,
               checkedOutByManagerId: checkoutData.managerId,
               checkedOutByManagerName: checkoutData.managerName,
               ...(checkoutData.notes ? { checkoutNote: checkoutData.notes.slice(0, 300) } : {}),
+              ...(leftAt ? { checkOutBackdateReason: leftAt.reason } : {}),
             }
           : b
       );
@@ -1642,7 +1668,9 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
       guestName: bk.guest.fullName,
       amount: checkoutData.amountCollected,
       paymentMethod: checkoutData.paymentMethod,
-      notes: `Guest checkout completed. Folio settled. Collected ₹${checkoutData.amountCollected} via ${checkoutData.paymentMethod}. ${checkoutData.notes || ''}`.trim(),
+      notes: `Guest checkout completed. Folio settled. Collected ₹${checkoutData.amountCollected} via ${checkoutData.paymentMethod}. ${
+        leftAt ? `Check-out time recorded as ${formatIST(leftAt.at)} by an admin: ${leftAt.reason}. ` : ''
+      }${checkoutData.notes || ''}`.trim(),
     });
 
     showToast(`Room ${bk.roomNumber} (${bk.guest.fullName}) successfully checked out by ${checkoutData.managerName}!`);

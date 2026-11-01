@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { backdatedStatus, changesPast, checkedOutUntil, isBackdatedStay } from '@/lib/backdated-rules';
+import {
+  backdatedStampProblem,
+  backdatedStatus,
+  changesPast,
+  checkedOutUntil,
+  isBackdatedStamp,
+  isBackdatedStay,
+  isFutureStamp,
+  istLocalToIso,
+  isoToIstLocal,
+} from '@/lib/backdated-rules';
 
 const today = '2026-10-18';
 const stay = (checkInDate: string, checkOutDate: string, roomId = 'room-101') => ({ checkInDate, checkOutDate, roomId });
@@ -51,5 +61,43 @@ describe('back-dated booking rules', () => {
     expect(backdatedStatus('2026-10-17', today)).toBe('checked_out');
     expect(backdatedStatus(today, today)).toBe('checked_out');
     expect(backdatedStatus('2026-10-19', today)).toBe('checked_in');
+  });
+});
+
+describe('back-dated check-in / check-out times', () => {
+  const stay = { checkInDate: '2026-10-20', checkOutDate: '2026-10-23' };
+  const now = new Date('2026-10-31T12:00:00+05:30');
+  const ist = (s: string) => new Date(`${s}+05:30`).toISOString();
+
+  it('a time within ten minutes of now is not back-dated; a later one is in the future', () => {
+    expect(isBackdatedStamp(new Date(now.getTime() - 5 * 60_000).toISOString(), now)).toBe(false);
+    expect(isBackdatedStamp(new Date(now.getTime() - 11 * 60_000).toISOString(), now)).toBe(true);
+    expect(isFutureStamp(new Date(now.getTime() + 5 * 60_000).toISOString(), now)).toBe(false);
+    expect(isFutureStamp(new Date(now.getTime() + 11 * 60_000).toISOString(), now)).toBe(true);
+    expect(isBackdatedStamp(undefined, now)).toBe(false);
+  });
+
+  it('check-in must fall on or after the arrival day and before the departure day (India time)', () => {
+    expect(backdatedStampProblem('check_in', ist('2026-10-20T00:30:00'), stay, now)).toBeNull();
+    expect(backdatedStampProblem('check_in', ist('2026-10-22T23:59:00'), stay, now)).toBeNull();
+    // 23:30 IST on the 19th is 18:00 UTC on the 19th: still the day before arrival
+    expect(backdatedStampProblem('check_in', ist('2026-10-19T23:30:00'), stay, now)).toMatch(/starts on 2026-10-20/);
+    expect(backdatedStampProblem('check_in', ist('2026-10-23T09:00:00'), stay, now)).toMatch(/before the departure day/);
+    expect(backdatedStampProblem('check_in', 'not a date', stay, now)).toMatch(/valid/);
+    expect(backdatedStampProblem('check_in', ist('2026-10-31T15:00:00'), stay, now)).toMatch(/future/);
+  });
+
+  it('check-out must be after the check-in time and not before the arrival day; a late departure is allowed', () => {
+    const inHouse = { ...stay, checkedInAt: ist('2026-10-20T14:00:00') };
+    expect(backdatedStampProblem('check_out', ist('2026-10-23T10:00:00'), inHouse, now)).toBeNull();
+    expect(backdatedStampProblem('check_out', ist('2026-10-25T10:00:00'), inHouse, now)).toBeNull();
+    expect(backdatedStampProblem('check_out', ist('2026-10-20T13:00:00'), inHouse, now)).toMatch(/must be after/);
+    expect(backdatedStampProblem('check_out', ist('2026-10-19T10:00:00'), stay, now)).toMatch(/arrival day/);
+  });
+
+  it('India-time date-time inputs round-trip', () => {
+    expect(istLocalToIso('2026-10-28T14:05')).toBe('2026-10-28T08:35:00.000Z');
+    expect(isoToIstLocal('2026-10-28T08:35:00.000Z')).toBe('2026-10-28T14:05');
+    expect(istLocalToIso('28/10/2026')).toBeNull();
   });
 });

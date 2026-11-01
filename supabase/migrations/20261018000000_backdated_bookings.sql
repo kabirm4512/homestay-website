@@ -37,7 +37,11 @@ begin
   end if;
 
   if tg_op = 'INSERT' then
-    if new.check_in < today then
+    -- The app saves with INSERT ... ON CONFLICT DO UPDATE, and Postgres runs BEFORE INSERT
+    -- triggers even when the row already exists (the write then becomes an UPDATE, which
+    -- this trigger checks again with OLD and NEW). So only a genuinely new row is refused
+    -- here; otherwise a manager could not check in or out a guest who arrived yesterday.
+    if new.check_in < today and not exists (select 1 from pms.bookings b where b.id = new.id) then
       raise exception 'Only an admin can enter a booking that starts before today (%).', today
         using errcode = '42501', hint = 'BACKDATED_ADMIN_ONLY';
     end if;

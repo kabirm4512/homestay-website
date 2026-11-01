@@ -28,7 +28,14 @@ export type DeskItemKind = 'food' | 'transfer' | 'rental' | 'celebration';
 
 /** What the CRM sends for each kind. No prices: the server looks them up. */
 export type DeskItemInput =
-  | { kind: 'food'; bookingId: string; items: { menuItemId: string; quantity: number; itemNotes?: string }[]; notes?: string }
+  | {
+      kind: 'food';
+      bookingId: string;
+      items: { menuItemId: string; quantity: number; itemNotes?: string }[];
+      notes?: string;
+      /** A food bill at checkout for food already served: billed, not sent to the kitchen. */
+      manualBill?: boolean;
+    }
   | { kind: 'celebration'; bookingId: string; celebrationId: string; notes?: string }
   | {
       kind: 'transfer';
@@ -61,6 +68,7 @@ export function deskItemRequest(input: DeskItemInput): { url: string; body: Reco
           bookingId: input.bookingId,
           items: input.items.filter((i) => i.quantity > 0).map((i) => ({ menuItemId: i.menuItemId, quantity: i.quantity, itemNotes: i.itemNotes || undefined })),
           notes: input.notes || undefined,
+          ...(input.manualBill ? { manualBill: true } : {}),
         },
       };
     case 'celebration':

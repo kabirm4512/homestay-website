@@ -66,3 +66,14 @@ describe('desk items go through the guest ordering path, without prices', () => 
     for (const r of all) expect(JSON.stringify(r.body)).not.toMatch(/price|amount|total|payment|paid/i);
   });
 });
+
+describe('food bill at checkout', () => {
+  it('sends manualBill only for a food bill, with no prices', () => {
+    const bill = deskItemRequest({ kind: 'food', bookingId: 'bk1', items: [{ menuItemId: 'm1', quantity: 2 }], manualBill: true });
+    expect(bill.url).toBe('/api/orders');
+    expect(bill.body.manualBill).toBe(true);
+    expect(JSON.stringify(bill.body)).not.toMatch(/price|amount/i);
+    const order = deskItemRequest({ kind: 'food', bookingId: 'bk1', items: [{ menuItemId: 'm1', quantity: 2 }] });
+    expect('manualBill' in order.body).toBe(false);
+  });
+});

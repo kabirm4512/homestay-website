@@ -66,6 +66,8 @@ If you skip this step, the first request seeds the default rooms, menu and tarif
 
 **October 2026 money update:** run `supabase/migrations/20261009000000_folio_booking_index.sql` once (Supabase → SQL editor). It adds one index and is safe to run again. It was applied to the live database on 9 Oct 2026.
 
+**November 2026 back-dated bookings:** run `supabase/migrations/20261018000000_backdated_bookings.sql` once, before deploying that code (adds `bookings.deleted_at`, `audit_log.reason` and the admin-only guard trigger). It is additive and safe to run again.
+
 
 Push to the branch Vercel deploys, or redeploy from the Vercel dashboard after setting the variables. Then check `https://<your-site>/api/health` shows `"status":"ok"`.
 

@@ -98,8 +98,17 @@ export async function applySyncOp(op: SyncOp, staff: StaffContext, ip?: string):
       }
       const record = op.record as unknown as CRMBooking;
       if (!record || record.id !== op.id) throw new HttpError(400, 'Record id mismatch.');
-      const { before, after } = await upsertCrmBooking(record, actor, { role: staff.role, actorName: staff.fullName });
-      await audit({ actor, action: before ? 'update' : 'create', entity: 'booking', entityId: op.id, before, after, ip });
+      const { before, after, stampReason } = await upsertCrmBooking(record, actor, { role: staff.role, actorName: staff.fullName });
+      await audit({
+        actor,
+        action: stampReason ? 'backdated_stamp' : before ? 'update' : 'create',
+        entity: 'booking',
+        entityId: op.id,
+        before,
+        after,
+        ip,
+        ...(stampReason ? { reason: stampReason } : {}),
+      });
       return { ...base, ok: true, record: after };
     }
 

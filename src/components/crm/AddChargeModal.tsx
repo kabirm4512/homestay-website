@@ -11,6 +11,11 @@ import { canAddDeskCharges, deskChargeProblem, DeskItemInput, DeskItemKind } fro
 interface AddChargeModalProps {
   booking: CRMBooking;
   onClose: () => void;
+  /**
+   * Checkout food bill: dine-in menu only, for food the guest has already had. The lines
+   * are billed as served (the kitchen is not asked to cook them).
+   */
+  foodBill?: boolean;
 }
 
 const TABS: { kind: DeskItemKind; label: string; icon: React.ElementType }[] = [
@@ -34,7 +39,7 @@ const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
  * Prices shown here are estimates from the live catalogue; the server prices the item
  * again and posts the charge under the manager's name. It is a charge, not a payment.
  */
-export default function AddChargeModal({ booking, onClose }: AddChargeModalProps) {
+export default function AddChargeModal({ booking, onClose, foodBill = false }: AddChargeModalProps) {
   const { menuItems, transferRoutes, rentalVehicles, calculateDynamicTransferRate, calculateDynamicRentalRate, addDeskItem, currentUser } = useCRM();
   const today = todayInIST();
   const firstDay = booking.checkInDate > today ? booking.checkInDate : today;
@@ -69,14 +74,15 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
     const q = menuSearch.trim().toLowerCase();
     const groups = new Map<string, typeof menuItems>();
     for (const m of menuItems) {
-      if (!m.isAvailable) continue;
+      // A food bill records what was already served, so dishes off the menu today still show.
+      if (!m.isAvailable && !foodBill) continue;
       if (q && !m.name.toLowerCase().includes(q)) continue;
       const list = groups.get(m.categoryName) || [];
       list.push(m);
       groups.set(m.categoryName, list);
     }
     return Array.from(groups.entries());
-  }, [menuItems, menuSearch]);
+  }, [menuItems, menuSearch, foodBill]);
 
   const estimate = useMemo(() => {
     if (kind === 'food') return menuItems.reduce((s, m) => s + (qty[m.id] || 0) * m.price, 0);
@@ -90,14 +96,17 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
   }, [kind, menuItems, qty, route, pickupDate, tier, mods, vehicle, returnDate, celebrationId, calculateDynamicTransferRate, calculateDynamicRentalRate]);
 
   const problem = !canAddDeskCharges(currentUser?.role)
-    ? 'Only a manager can add items to a guest bill.'
+    ? 'Only a manager or admin can add items to a guest bill.'
+    : foodBill && booking.bookingStatus !== 'checked_in'
+    ? 'A food bill can be added at checkout only while the guest is checked in.'
     : deskChargeProblem(booking, today);
 
   const buildInput = (): DeskItemInput | string => {
     const bookingId = booking.id;
     if (kind === 'food') {
       const items = Object.entries(qty).filter(([, q]) => q > 0).map(([menuItemId, quantity]) => ({ menuItemId, quantity }));
-      return items.length ? { kind, bookingId, items, notes: notes.trim() } : 'Choose at least one dish.';
+      if (!items.length) return 'Choose at least one dish.';
+      return foodBill ? { kind, bookingId, items, notes: notes.trim(), manualBill: true } : { kind, bookingId, items, notes: notes.trim() };
     }
     if (kind === 'celebration') return celebrationId ? { kind, bookingId, celebrationId, notes: notes.trim() } : 'Choose a celebration.';
     if (!pickup || pickup.length < 16) return 'Enter the pickup date and time.';
@@ -130,7 +139,9 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
       >
         <div className="sticky top-0 z-10 bg-[#142820] text-white px-5 py-4 flex items-center justify-between">
           <div>
-            <h3 id="add-charge-title" className="font-serif font-bold text-base">Add to bill · Room {booking.roomNumber}</h3>
+            <h3 id="add-charge-title" className="font-serif font-bold text-base">
+              {foodBill ? 'Food bill' : 'Add to bill'} · Room {booking.roomNumber}
+            </h3>
             <p className="text-[11px] text-[#A3B899]">
               {booking.guest?.fullName || 'Guest'} · #{booking.bookingReference} · added by {currentUser?.fullName || '—'}
             </p>
@@ -148,6 +159,13 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
             </div>
           ) : (
             <>
+              {foodBill && (
+                <p className="bg-white rounded-xl border border-sand-200 px-3 py-2 text-forest-800">
+                  Add the dishes the guest had from the dine-in menu. Prices come from the menu. They go straight on the bill as
+                  served; the kitchen is not asked to cook them.
+                </p>
+              )}
+              {!foodBill && (
               <div className="grid grid-cols-4 gap-1.5" role="tablist">
                 {TABS.map(({ kind: k, label, icon: Icon }) => (
                   <button
@@ -165,11 +183,12 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
                   </button>
                 ))}
               </div>
+              )}
 
               {kind === 'food' && (
                 <div className="space-y-3">
                   <input value={menuSearch} onChange={(e) => setMenuSearch(e.target.value)} placeholder="Search the menu…" className={inputCls} />
-                  {menuGroups.length === 0 && <p className="text-forest-600">No dishes available right now.</p>}
+                  {menuGroups.length === 0 && <p className="text-forest-600">{foodBill ? 'No dishes match.' : 'No dishes available right now.'}</p>}
                   {menuGroups.map(([category, items]) => (
                     <div key={category} className="space-y-1.5">
                       <p className="text-[10px] uppercase font-bold text-forest-500">{category}</p>
@@ -178,7 +197,10 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
                         return (
                           <div key={m.id} className="flex items-center justify-between gap-2 bg-white border border-sand-200 rounded-xl px-3 py-2">
                             <div className="min-w-0">
-                              <span className="font-bold text-forest-950 block truncate">{m.name}</span>
+                              <span className="font-bold text-forest-950 block truncate">
+                                {m.name}
+                                {!m.isAvailable && <span className="ml-1.5 text-[10px] font-semibold text-amber-700">(off the menu today)</span>}
+                              </span>
                               <span className="font-mono text-forest-600">{rupees(m.price)}</span>
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -208,8 +230,14 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
                     </div>
                   ))}
                   <label className="flex flex-col gap-1 font-semibold text-forest-700">
-                    Kitchen note (optional)
-                    <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={500} placeholder="e.g. less spicy, serve at 8 pm" className={inputCls} />
+                    {foodBill ? 'Note (optional)' : 'Kitchen note (optional)'}
+                    <input
+                      value={notes}
+                      onChange={(e) => setNotes(e.target.value)}
+                      maxLength={500}
+                      placeholder={foodBill ? 'e.g. dinner on 28 Oct, 2 thalis' : 'e.g. less spicy, serve at 8 pm'}
+                      className={inputCls}
+                    />
                   </label>
                 </div>
               )}
@@ -312,7 +340,7 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
               <div className="sticky bottom-0 -mx-4 sm:-mx-5 -mb-4 sm:-mb-5 px-4 sm:px-5 py-3 bg-sand-50 border-t border-sand-200 space-y-2">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <span className="text-[10px] uppercase font-bold text-forest-500 block">Estimate</span>
+                    <span className="text-[10px] uppercase font-bold text-forest-500 block">{foodBill ? 'Food bill' : 'Estimate'}</span>
                     <span className="font-mono font-bold text-base text-forest-950">{rupees(estimate)}</span>
                   </div>
                   <button
@@ -321,7 +349,7 @@ export default function AddChargeModal({ booking, onClose }: AddChargeModalProps
                     onClick={() => void submit()}
                     className="min-h-[44px] px-4 py-2 rounded-xl bg-[#C85A32] hover:bg-[#B34D28] text-white font-bold disabled:opacity-50"
                   >
-                    {saving ? 'Adding…' : 'Add to bill'}
+                    {saving ? 'Adding…' : foodBill ? 'Add food bill' : 'Add to bill'}
                   </button>
                 </div>
                 <p className="text-[11px] text-forest-600">

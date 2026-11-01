@@ -265,6 +265,14 @@ run('Back-dated bookings (integration)', () => {
       await tx`select set_config('pms.actor_role', 'manager', true)`;
       await tx`update pms.bookings set updated_at = now() where id = ${id}`;
     });
+    // ...including through the app's upsert (INSERT ... ON CONFLICT DO UPDATE), which runs the
+    // BEFORE INSERT trigger even though the row exists
+    await sql.begin(async (tx) => {
+      await tx`select set_config('pms.actor_role', 'manager', true)`;
+      await tx`insert into pms.bookings (id, kind, reference, status, check_in, check_out, data)
+               values (${id}, 'crm', ${'IT-' + id}, 'checked_out', ${addCalendarDays(today, -5)}, ${addCalendarDays(today, -4)}, '{"note":"upsert"}'::jsonb)
+               on conflict (id) do update set status = excluded.status, data = excluded.data, updated_at = now()`;
+    });
     await sql`delete from pms.bookings where id = ${id}`;
   });
 });

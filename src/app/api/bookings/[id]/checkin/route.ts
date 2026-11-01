@@ -13,6 +13,10 @@ const Body = z.object({
   idDocumentBackUrl: z.string().max(8_000_000).optional(),
   adultsCount: z.number().int().min(1).max(20).optional(),
   childrenCount: z.number().int().min(0).max(20).optional(),
+  /** Admin only: when the guest actually arrived (ISO time), if earlier than now. */
+  checkedInAt: z.string().max(40).optional(),
+  /** Required with an earlier check-in time. */
+  backdateReason: z.string().trim().max(300).optional(),
 });
 
 /** Manager / admin: check an arriving pre-booking or hold in (date, room, ID and in-house rules apply). */
