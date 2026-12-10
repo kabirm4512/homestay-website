@@ -203,6 +203,7 @@ export default function AdminAddonsCMS() {
         description: menuFormData.description?.trim() || '',
         isAvailable: menuFormData.isAvailable ?? true,
         isLateNightEligible: menuFormData.isLateNightEligible ?? false,
+        ...(menuFormData.dietType ? { dietType: menuFormData.dietType } : {}),
       };
       addMenuItem(newItem);
       showToast(`Added new menu item: ${newItem.name}`);
@@ -1096,6 +1097,26 @@ export default function AdminAddonsCMS() {
                     className="w-full px-3 py-2 bg-sand-50 border border-sand-300 rounded-xl text-xs"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label htmlFor="menu-diet" className="block text-xs font-semibold text-forest-900 mb-1">
+                  Diet tag (guest app badge and filter)
+                </label>
+                <select
+                  id="menu-diet"
+                  value={menuFormData.dietType || ''}
+                  onChange={(e) =>
+                    setMenuFormData({ ...menuFormData, dietType: (e.target.value || undefined) as MenuItem['dietType'] })
+                  }
+                  className="w-full px-3 py-2 bg-sand-50 border border-sand-300 rounded-xl text-xs"
+                >
+                  <option value="">Not tagged</option>
+                  <option value="veg">Veg</option>
+                  <option value="non_veg">Non-veg</option>
+                  <option value="egg">Egg</option>
+                  <option value="vegan">Vegan</option>
+                </select>
               </div>
 
               <div>

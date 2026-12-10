@@ -269,6 +269,8 @@ export interface MenuItem {
   isLateNightEligible: boolean;
   prepTimeMinutes: number;
   imageUrl?: string;
+  /** Diet tag shown to guests (badge and filters). Untagged dishes show no badge. */
+  dietType?: 'veg' | 'non_veg' | 'egg' | 'vegan';
 }
 
 export interface FoodOrderItem {

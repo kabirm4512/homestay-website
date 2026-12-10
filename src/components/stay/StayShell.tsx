@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useTransition } from 'react';
+import { useEffect, useTransition } from 'react';
 import { BellRing, Compass, Home, Languages, Lock, UtensilsCrossed, UserRound } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import { I18nProvider } from './I18n';
@@ -28,6 +28,8 @@ export default function StayShell({
   propertyName,
   tabs,
   closedReasons,
+  cartKey,
+  cartOpen,
   children,
 }: {
   lang: StayLang;
@@ -35,6 +37,9 @@ export default function StayShell({
   propertyName: string;
   tabs: Record<StayTab, boolean>;
   closedReasons: Record<StayTab, string>;
+  /** This stay's cart on the device; removed once food can no longer be ordered. */
+  cartKey: string;
+  cartOpen: boolean;
   children: React.ReactNode;
 }) {
   const pathname = usePathname() || '/stay';
@@ -42,6 +47,13 @@ export default function StayShell({
   const { showToast } = useCRM();
   const [switching, startSwitch] = useTransition();
   const t = (k: string) => translate(dict, k);
+
+  useEffect(() => {
+    if (cartOpen) return;
+    try {
+      localStorage.removeItem(cartKey);
+    } catch {}
+  }, [cartKey, cartOpen]);
 
   const changeLang = (next: string) => {
     // Remembered on this device for a year

@@ -6,6 +6,7 @@ import { getStayContextForPage } from '@/lib/server/stay/context';
 import { getPropertyInfo } from '@/lib/server/stay/settings-repo';
 import { dictionaryFor, requestLang } from '@/lib/stay/i18n/dictionaries';
 import { closedTabReasonKey, STAY_TABS, StayTab } from '@/lib/stay/phase';
+import { cartKey } from '@/lib/stay/cart-key';
 import './stay.css';
 
 // Self-hosted (OFL-1.1, see src/app/fonts). Script-only subsets: downloaded only when Bengali
@@ -58,7 +59,15 @@ export default async function StayLayout({ children }: { children: React.ReactNo
   const closedReasons = Object.fromEntries(STAY_TABS.map((tab) => [tab, dict[closedTabReasonKey(tab, ctx.caps.phase) as keyof typeof dict]])) as Record<StayTab, string>;
   return (
     <div className={fonts} lang={lang}>
-      <StayShell lang={lang} dict={dict} propertyName={property.name} tabs={ctx.caps.tabs} closedReasons={closedReasons}>
+      <StayShell
+        lang={lang}
+        dict={dict}
+        propertyName={property.name}
+        tabs={ctx.caps.tabs}
+        closedReasons={closedReasons}
+        cartKey={cartKey(ctx.booking.id)}
+        cartOpen={ctx.caps.foodOrdering}
+      >
         {children}
       </StayShell>
     </div>
