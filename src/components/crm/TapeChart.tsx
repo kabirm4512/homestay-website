@@ -18,11 +18,6 @@ import {
   FileText,
   Clock,
   Sparkles,
-  Share2,
-  Copy,
-  Check,
-  MessageCircle,
-  ExternalLink,
   Plus,
   MapPin,
   Upload,
@@ -40,6 +35,7 @@ import DeskBookingModal, { DeskBookingMode, DeskBookingPrefill } from './tape/De
 import HoldModal from './tape/HoldModal';
 import CheckInModal from './tape/CheckInModal';
 import AddChargeModal from './AddChargeModal';
+import GuestAppLinkPanel from './GuestAppLinkPanel';
 import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
 import { blockIsActive, bookingTakesRoom, cellActions, describeHoldExpiry, holdLabel, roomViewLabel, roomViewShort } from '@/lib/tape-rules';
 import type { RoomBlock } from '@/types/crm';
@@ -106,7 +102,6 @@ export default function TapeChart() {
 
 
   // Share link & image modal state
-  const [copiedLink, setCopiedLink] = useState(false);
   const [enlargedImage, setEnlargedImage] = useState<string | null>(null);
 
   // Generate 10 consecutive dates for the X-axis
@@ -196,7 +191,6 @@ export default function TapeChart() {
     setEditHospitality(booking.guest.hospitalityPreferences || '');
     setEditSpecialRequests(booking.specialRequests || '');
     setIsEditingGuest(false);
-    setCopiedLink(false);
   };
 
   const handleSaveGuest = () => {
@@ -242,30 +236,6 @@ export default function TapeChart() {
     });
 
     setIsEditingGuest(false);
-  };
-
-  const getShareableCheckinUrl = (booking: CRMBooking) => {
-    const origin = typeof window !== 'undefined' ? window.location.origin : '';
-    return `${origin}/guest-portal?booking=${encodeURIComponent(booking.bookingReference)}&phone=${encodeURIComponent(booking.guest.phone)}`;
-  };
-
-  const handleCopyShareableLink = (booking: CRMBooking) => {
-    const url = getShareableCheckinUrl(booking);
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(url);
-      setCopiedLink(true);
-      showToast('Guest Portal & Digital Check-In link copied to clipboard!');
-      setTimeout(() => setCopiedLink(false), 3000);
-    }
-  };
-
-  const handleShareWhatsApp = (booking: CRMBooking) => {
-    const url = getShareableCheckinUrl(booking);
-    const cleanPhone = (booking.guest.whatsappNumber || booking.guest.phone).replace(/[^0-9]/g, '');
-    const message = encodeURIComponent(
-      `Namaste ${booking.guest.fullName}! 🌿\n\nGreetings from Savera Homestay. We look forward to hosting you in ${booking.roomName} (${booking.checkInDate} to ${booking.checkOutDate}).\n\nYour Universal Booking ID: ${booking.bookingReference}\n\nPlease click below to access your Guest Portal, complete digital check-in, and manage in-room dining & special requests:\n${url}\n\nWarm regards,\nSavera Homestay Team`
-    );
-    window.open(`https://wa.me/${cleanPhone}?text=${message}`, '_blank');
   };
 
   /** Opens WhatsApp to the guest with the booking voucher link (covers the whole group). */
@@ -984,93 +954,26 @@ export default function TapeChart() {
                 </div>
               </div>
 
-              {/* Shareable Guest Check-In & Document Upload Link Box */}
-              <div className="bg-gradient-to-br from-forest-900 via-forest-950 to-forest-900 text-white p-5 rounded-2xl border border-forest-800 shadow-md space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <Share2 className="w-4 h-4 text-amber-300" />
-                    <h4 className="font-serif font-bold text-sm text-white">
-                      Guest Self Check-In &amp; Document Upload Link
-                    </h4>
-                  </div>
-                  <span
-                    className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full border ${
-                      selectedBooking.documentStatus === 'verified'
-                        ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
-                        : selectedBooking.documentStatus === 'submitted'
-                        ? 'bg-blue-500/20 text-blue-300 border-blue-400/40'
-                        : 'bg-amber-500/20 text-amber-300 border-amber-400/40'
-                    }`}
-                  >
-                    {selectedBooking.documentStatus === 'verified'
-                      ? 'ID Verified ✓'
-                      : selectedBooking.documentStatus === 'submitted'
-                      ? 'Documents Submitted'
-                      : 'Pending Guest Upload'}
-                  </span>
-                </div>
-
-                <p className="text-xs text-sand-300 leading-relaxed">
-                  Send this link to <strong className="text-white">{selectedBooking.guest.fullName}</strong>. They can verify their reservation, review their stay details, and upload front &amp; back photos of their government ID before arrival.
-                </p>
-
-                {/* Link Bar */}
-                <div className="bg-white/10 p-2.5 rounded-xl border border-white/15 flex items-center justify-between gap-2">
-                  <div className="font-mono text-[11px] text-amber-200 truncate select-all flex-1">
-                    {getShareableCheckinUrl(selectedBooking)}
-                  </div>
+              {/* Guest app link (private stay link) and online check-in progress */}
+              <GuestAppLinkPanel
+                bookingId={selectedBooking.id}
+                checkInDate={selectedBooking.checkInDate}
+                checkOutDate={selectedBooking.checkOutDate}
+                showToast={showToast}
+              />
+              {selectedBooking.documentStatus === 'submitted' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+                  <span className="font-bold">ID documents submitted by the guest</span>
                   <button
                     type="button"
-                    onClick={() => handleCopyShareableLink(selectedBooking)}
-                    className="px-3 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 active:scale-95 text-forest-950 font-bold text-xs flex items-center space-x-1 shrink-0 transition-all cursor-pointer"
+                    onClick={() => updateBookingDocumentStatus(selectedBooking.id, 'verified')}
+                    className="min-h-[40px] px-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-forest-950 font-bold flex items-center gap-1.5"
                   >
-                    {copiedLink ? (
-                      <>
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Copied!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3.5 h-3.5" />
-                        <span>Copy Link</span>
-                      </>
-                    )}
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Approve &amp; Verify ID</span>
                   </button>
                 </div>
-
-                {/* Action Buttons */}
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => handleShareWhatsApp(selectedBooking)}
-                    className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white font-bold text-xs flex items-center space-x-1.5 transition-all cursor-pointer shadow-xs"
-                  >
-                    <MessageCircle className="w-4 h-4" />
-                    <span>Send via WhatsApp</span>
-                  </button>
-
-                  <a
-                    href={getShareableCheckinUrl(selectedBooking)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 active:scale-95 text-sand-200 hover:text-white font-bold text-xs flex items-center space-x-1.5 transition-all"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open Guest Portal</span>
-                  </a>
-
-                  {selectedBooking.documentStatus === 'submitted' && (
-                    <button
-                      type="button"
-                      onClick={() => updateBookingDocumentStatus(selectedBooking.id, 'verified')}
-                      className="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 active:scale-95 text-forest-950 font-bold text-xs flex items-center space-x-1.5 transition-all ml-auto cursor-pointer"
-                    >
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Approve &amp; Verify ID</span>
-                    </button>
-                  )}
-                </div>
-              </div>
+              )}
 
               {/* Guest Profile & Government ID Verification Section */}
               <div className="bg-sand-50 p-5 rounded-2xl border border-sand-200 space-y-4">

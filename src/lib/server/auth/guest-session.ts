@@ -7,19 +7,36 @@ import { addCalendarDays, todayInIST } from '@/lib/tariff-calculator';
  * Guest session: proves the browser belongs to the guest of one booking. Issued after
  * booking reference + phone sign-in, or after scanning the in-room QR code (room token)
  * while that room has an active booking. Valid until two days after check-out.
+ * A session opened from a private stay link (/s/<token>) carries the link id and lasts as
+ * long as the link (check-out + 14 days); revoking the link ends it (src/lib/server/stay).
  */
 export const GUEST_COOKIE = 'savera_guest';
 const MAX_SECONDS = 30 * 24 * 60 * 60;
 
-interface GuestClaims extends Record<string, unknown> {
+export interface GuestClaims extends Record<string, unknown> {
   t: 'guest';
   bid: string;
+  /** Stay link id, for sessions opened from a stay link. */
+  lid?: string;
 }
 
-export function issueGuestSession(response: NextResponse, bookingId: string, checkOut: string): void {
-  const until = new Date(`${addCalendarDays(checkOut, 2)}T23:59:59+05:30`).getTime();
+export function issueGuestSession(
+  response: NextResponse,
+  bookingId: string,
+  checkOut: string,
+  opts: { daysAfterCheckOut?: number; linkId?: string } = {}
+): void {
+  const until = new Date(`${addCalendarDays(checkOut, opts.daysAfterCheckOut ?? 2)}T23:59:59+05:30`).getTime();
   const seconds = Math.max(3600, Math.min(MAX_SECONDS, Math.floor((until - Date.now()) / 1000)));
-  response.cookies.set(GUEST_COOKIE, createToken({ t: 'guest', bid: bookingId }, seconds), cookieOptions(seconds));
+  const claims: GuestClaims = { t: 'guest', bid: bookingId, ...(opts.linkId ? { lid: opts.linkId } : {}) };
+  response.cookies.set(GUEST_COOKIE, createToken(claims, seconds), cookieOptions(seconds));
+}
+
+/** The verified guest session claims, or null. */
+export function readGuestClaims(cookieValue: string | null | undefined): GuestClaims | null {
+  const claims = verifyToken<GuestClaims>(cookieValue);
+  if (!claims || claims.t !== 'guest' || typeof claims.bid !== 'string') return null;
+  return claims;
 }
 
 export function clearGuestSession(response: NextResponse): void {

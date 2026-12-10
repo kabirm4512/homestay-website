@@ -19,6 +19,7 @@ import {
   Share2,
 } from 'lucide-react';
 import ManualBookingModal from '@/components/crm/ManualBookingModal';
+import GuestAppLinkPanel from '@/components/crm/GuestAppLinkPanel';
 import { useCRM } from '@/context/CRMContext';
 import type { PaymentMethod } from '@/types/crm';
 
@@ -467,6 +468,16 @@ export default function AdminBookings({
                   <span className="text-amber-800 text-[10px] uppercase font-bold block">Special Request</span>
                   <p className="text-gray-700 mt-0.5">{selectedBooking.special_requests}</p>
                 </div>
+              )}
+
+              {/* The guest app works from confirmation: send the link before a room is assigned. */}
+              {(isManager || currentUser?.role === 'admin') && selectedBooking.status === 'confirmed' && (
+                <GuestAppLinkPanel
+                  bookingId={selectedBooking.id}
+                  checkInDate={selectedBooking.check_in}
+                  checkOutDate={selectedBooking.check_out}
+                  showToast={(m, t) => showToast(m, t === 'error' ? 'error' : 'success')}
+                />
               )}
             </div>
 

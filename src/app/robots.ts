@@ -3,7 +3,7 @@ import { SITE_URL } from '@/lib/site-url';
 
 // Staff, in-house guest and API routes are never crawled. /api/files/ stays open because it
 // serves the room photos uploaded in admin, which the public pages show.
-const PRIVATE = ['/admin', '/api/', '/checkin', '/concierge', '/qr', '/portal', '/guest-portal', '/expenses', '/voucher/'];
+const PRIVATE = ['/admin', '/api/', '/checkin', '/concierge', '/qr', '/portal', '/guest-portal', '/expenses', '/voucher/', '/stay', '/s/'];
 const ALLOW = ['/', '/api/files/'];
 
 // Search and AI answer-engine crawlers we want to read and cite the public pages. Each gets
