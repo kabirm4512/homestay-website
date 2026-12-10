@@ -390,6 +390,11 @@ export async function submitGuestCheckin(input: {
   booking: CRMBooking;
   guest: Partial<Guest>;
   specialRequests?: string;
+  /**
+   * ID photos already in private storage (/api/files/<id>), from the guest app's online
+   * check-in. Only server code passes these; guests' own uploads still arrive as data URLs.
+   */
+  documentUrls?: { front?: string; back?: string };
   actor: string;
   ip?: string;
 }): Promise<CRMBooking> {
@@ -411,6 +416,9 @@ export async function submitGuestCheckin(input: {
     if (k === 'idNumber' && v.includes('•')) continue;
     (updates as Record<string, unknown>)[k] = v.slice(0, 500);
   }
+  const stored = (u: string | undefined) => (u && /^\/api\/files\/[0-9a-f-]{36}$/i.test(u) ? u : undefined);
+  if (stored(input.documentUrls?.front)) updates.idDocumentUrl = stored(input.documentUrls?.front);
+  if (stored(input.documentUrls?.back)) updates.idDocumentBackUrl = stored(input.documentUrls?.back);
   const hasDocs = Boolean(updates.idDocumentUrl || input.booking.guest?.idDocumentUrl || updates.idNumber);
   const next: CRMBooking = {
     ...input.booking,

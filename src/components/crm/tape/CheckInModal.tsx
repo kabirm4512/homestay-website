@@ -9,6 +9,9 @@ import { checkInProblem, hasGuestId } from '@/lib/tape-rules';
 import { todayInIST } from '@/lib/tariff-calculator';
 import { BACKDATE_REASON_MIN, backdatedStampProblem, isBackdatedStamp, istLocalToIso, isoToIstLocal } from '@/lib/backdated-rules';
 
+import GuestRegistrationsPanel, { RegistrationsSummary } from '../GuestRegistrationsPanel';
+import { DOC_TYPE_DESK_LABEL } from '@/lib/stay/registration';
+
 const ID_TYPES = ['Aadhaar Card', 'Passport', 'Driving Licence', 'Voter ID', 'PAN Card', 'Inner Line Permit', 'Other'];
 
 /**
@@ -29,6 +32,7 @@ export default function CheckInModal({ booking, onClose, onDone }: { booking: CR
   const [idBack, setIdBack] = useState('');
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<string[]>([]);
+  const [registrations, setRegistrations] = useState<RegistrationsSummary | null>(null);
 
   const party = useMemo(() => {
     if (!booking) return [];
@@ -159,10 +163,30 @@ export default function CheckInModal({ booking, onClose, onDone }: { booking: CR
             })}
           </div>
 
+          {/* Each guest's online check-in (guest app), so the desk can verify documents. */}
+          <GuestRegistrationsPanel bookingId={booking.id} showToast={showToast} compact onLoaded={setRegistrations} />
+
           <div className="rounded-2xl border border-blue-200 bg-blue-50/50 p-3 space-y-2">
             <p className="font-bold">
               Guest ID {booking.guest.idDocumentUrl ? <span className="font-normal text-emerald-700">(photo on file)</span> : null}
             </p>
+            {(() => {
+              const lead = registrations?.registrations.find((r) => r.slot === 1 && r.status !== 'draft' && r.files.front);
+              if (!lead || booking.guest.idDocumentUrl || idFront) return null;
+              return (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIdType(lead.data.docType ? DOC_TYPE_DESK_LABEL[lead.data.docType] : 'Passport');
+                    setIdFront(lead.files.front || '');
+                    setIdBack(lead.files.back || '');
+                  }}
+                  className="w-full min-h-[40px] rounded-xl border border-blue-300 bg-white px-3 font-bold text-blue-900"
+                >
+                  Use the ID photos from online check-in ({lead.data.fullName || 'Guest 1'})
+                </button>
+              );
+            })()}
             <div className="grid grid-cols-2 gap-2">
               <select value={idType} onChange={(e) => setIdType(e.target.value)} className={field}>
                 {ID_TYPES.map((t) => (

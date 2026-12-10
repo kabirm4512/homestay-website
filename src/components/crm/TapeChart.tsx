@@ -36,6 +36,7 @@ import HoldModal from './tape/HoldModal';
 import CheckInModal from './tape/CheckInModal';
 import AddChargeModal from './AddChargeModal';
 import GuestAppLinkPanel from './GuestAppLinkPanel';
+import GuestRegistrationsPanel from './GuestRegistrationsPanel';
 import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
 import { blockIsActive, bookingTakesRoom, cellActions, describeHoldExpiry, holdLabel, roomViewLabel, roomViewShort } from '@/lib/tape-rules';
 import type { RoomBlock } from '@/types/crm';
@@ -961,6 +962,7 @@ export default function TapeChart() {
                 checkOutDate={selectedBooking.checkOutDate}
                 showToast={showToast}
               />
+              <GuestRegistrationsPanel key={selectedBooking.id} bookingId={selectedBooking.id} showToast={showToast} />
               {selectedBooking.documentStatus === 'submitted' && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
                   <span className="font-bold">ID documents submitted by the guest</span>
