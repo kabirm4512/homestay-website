@@ -42,8 +42,11 @@ export const GET = handler('orders.get', async (request: Request) => {
   const params = new URL(request.url).searchParams;
 
   if (params.get('alerts') === 'true') {
-    await requireStaff(request, ROLES.ALL);
-    const alerts = (await listRecords<StaffAlert>('staffAlerts', { limit: 100 })).filter((a) => !a.acknowledged);
+    const staff = await requireStaff(request, ROLES.ALL);
+    // Owner alerts (e.g. a low guest rating) go to admins only.
+    const alerts = (await listRecords<StaffAlert>('staffAlerts', { limit: 100 })).filter(
+      (a) => !a.acknowledged && (!a.audience || a.audience === staff.role)
+    );
     return ok({ alerts });
   }
 

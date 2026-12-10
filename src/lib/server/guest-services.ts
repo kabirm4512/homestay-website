@@ -215,6 +215,8 @@ export async function placeCelebration(input: {
   booking: CRMBooking;
   celebrationId: string;
   notes?: string;
+  /** How many (e.g. two cakes); 1 when omitted. Each is charged at the catalogue price. */
+  quantity?: number;
   actor: string;
   ip?: string;
   staff?: DeskStaff;
@@ -223,6 +225,9 @@ export async function placeCelebration(input: {
   requireCanOrder(input.booking, staff, true);
   const option = findCelebration(input.celebrationId);
   if (!option) throw new HttpError(400, 'Unknown celebration option.');
+  const quantity = Math.max(1, Math.min(5, Math.floor(input.quantity || 1)));
+  const amount = option.price * quantity;
+  const titled = quantity > 1 ? `${option.title} × ${quantity}` : option.title;
   const folioId = await folioIdFor(input.booking, input.actor);
   const n = await nextCounter(getSql(), 'celebration', 1001);
   const now = new Date().toISOString();
@@ -236,13 +241,13 @@ export async function placeCelebration(input: {
     folioId,
     guestName: input.booking.guest?.fullName || 'Guest',
     status: staff ? 'accepted_kitchen' : 'pending_manager_approval',
-    specialInstructions: `🎉 Special Celebration: ${option.title}${input.notes ? ` — ${input.notes.slice(0, 300)}` : ''}`,
-    subtotal: option.price,
+    specialInstructions: `🎉 Special Celebration: ${titled}${input.notes ? ` — ${input.notes.slice(0, 300)}` : ''}`,
+    subtotal: amount,
     deliveryCharge: 0,
-    totalAmount: option.price,
+    totalAmount: amount,
     chargePostedToFolio: true,
     whatsappNotificationSent: false,
-    items: [{ id: `oi-${crypto.randomUUID()}`, menuItemId: option.id, itemName: `🎉 ${option.title}`, unitPrice: option.price, quantity: 1, lineTotal: option.price }],
+    items: [{ id: `oi-${crypto.randomUUID()}`, menuItemId: option.id, itemName: `🎉 ${option.title}`, unitPrice: option.price, quantity, lineTotal: amount }],
     createdAt: now,
     ...(staff
       ? { approvedByManagerId: staff.id, approvedByManagerName: staff.fullName, approvedAt: now, placedByStaffId: staff.id, placedByStaffName: staff.fullName }
@@ -254,8 +259,8 @@ export async function placeCelebration(input: {
     {
       category: 'miscellaneous',
       ...lineStamp(staff),
-      title: `Celebration Add-on: ${option.title}`,
-      amount: option.price,
+      title: `Celebration Add-on: ${titled}`,
+      amount,
       sourceReferenceType: 'food_order',
       sourceReferenceId: order.id,
       notes: input.notes?.slice(0, 300),
@@ -266,12 +271,12 @@ export async function placeCelebration(input: {
     type: 'special_request',
     roomNumber: order.roomNumber,
     guestName: order.guestName,
-    orderDetails: `🎉 ${option.title}${input.notes ? ` — ${input.notes.slice(0, 200)}` : ''}${addedBy(staff)}`,
-    totalAmount: option.price,
+    orderDetails: `🎉 ${titled}${input.notes ? ` — ${input.notes.slice(0, 200)}` : ''}${addedBy(staff)}`,
+    totalAmount: amount,
     chargePosted: Boolean(staff),
   });
   await audit({ actor: input.actor, action: 'create', entity: 'foodOrders', entityId: order.id, after: order, ip: input.ip });
-  const activity = await logDeskCharge(staff, input.booking, option.price, `Added celebration ${option.title} (#${order.orderNumber}) to the bill.`, input.actor);
+  const activity = await logDeskCharge(staff, input.booking, amount, `Added celebration ${titled} (#${order.orderNumber}) to the bill.`, input.actor);
   return { order, folio: updatedFolio, activity };
 }
 

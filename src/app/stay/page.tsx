@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { BedDouble, CalendarDays, ChevronRight, ClipboardCheck, Users } from 'lucide-react';
 import QuickActions from '@/components/stay/QuickActions';
 import WeatherChip from '@/components/stay/WeatherChip';
+import OfferCards from '@/components/stay/OfferCards';
+import { loadOfferCatalog } from '@/lib/server/stay/offers';
 import { getStayContextForPage } from '@/lib/server/stay/context';
 import { getGuestAppSettings, getPropertyInfo, getWifiNetworks } from '@/lib/server/stay/settings-repo';
 import { heroImage, resolveQuickActions, statusChipKey } from '@/lib/server/stay/home';
@@ -28,7 +30,12 @@ export default async function StayHome() {
   const dict = dictionaryFor(lang);
   const t = (k: string, v?: Record<string, string | number>) => translate(dict, k, v);
   const b = ctx.booking;
-  const [hero, progress] = await Promise.all([heroImage(settings), registrationProgress(ctx.relatedIds, b.adultsCount || 1)]);
+  const offersOpen = ctx.caps.celebrations || ctx.caps.pickupRides || ctx.caps.allRides;
+  const [hero, progress, catalog] = await Promise.all([
+    heroImage(settings),
+    registrationProgress(ctx.relatedIds, b.adultsCount || 1),
+    offersOpen ? loadOfferCatalog(ctx) : Promise.resolve(null),
+  ]);
   const firstName = (b.guest?.fullName || '').trim().split(/\s+/)[0] || '';
   const nights = nightsBetween(b.checkInDate, b.checkOutDate) || b.totalNights || 1;
   const adults = b.adultsCount || 1;
@@ -141,6 +148,8 @@ export default async function StayHome() {
         actions={actions}
         contact={{ phone: property.phone, phoneSecondary: property.phoneSecondary, whatsapp: property.whatsapp, address: property.address }}
       />
+
+      {catalog && <OfferCards catalog={catalog} t={t} pickupsOnly={!ctx.caps.allRides} />}
     </div>
   );
 }

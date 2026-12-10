@@ -510,7 +510,9 @@ export interface ManagerActivityLog {
 
 export interface StaffAlert {
   id: string;
-  type: 'order' | 'special_request' | 'booking' | 'inquiry' | 'checkin';
+  type: 'order' | 'special_request' | 'booking' | 'inquiry' | 'checkin' | 'service_request' | 'feedback';
+  /** Only these roles see the alert (e.g. low guest ratings go to the owner). Everyone when unset. */
+  audience?: 'admin';
   roomNumber: number;
   guestName: string;
   orderDetails: string;

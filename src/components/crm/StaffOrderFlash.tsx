@@ -10,6 +10,8 @@ const ALERT_LABELS: Record<string, string> = {
   booking: '🗓️ New Website Booking',
   inquiry: '✉️ New Inquiry',
   checkin: '📋 Guest Check-In',
+  service_request: '🛎️ Guest Request',
+  feedback: '⭐ Guest Feedback',
 };
 
 interface StaffOrderFlashProps {
