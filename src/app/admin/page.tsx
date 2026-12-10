@@ -39,6 +39,7 @@ import AdminAddonsCMS from '@/components/admin/AdminAddonsCMS';
 import AdminStaffManagement from '@/components/admin/AdminStaffManagement';
 import AdminContactSettings from '@/components/admin/AdminContactSettings';
 import AdminGuestApp from '@/components/admin/guest-app/AdminGuestApp';
+import AdminOffersPresentation from '@/components/admin/guest-app/AdminOffersPresentation';
 
 // Boutique CRM & Concierge Modules
 import TapeChart from '@/components/crm/TapeChart';
@@ -726,6 +727,7 @@ export default function AdminPage() {
               <>
                 <AdminTaxSettings />
                 <AdminAddonsCMS />
+                <AdminOffersPresentation />
               </>
             )}
             {activeSubtab === 'cms' && (

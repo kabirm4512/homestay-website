@@ -15,7 +15,7 @@ import { ADMIN_EMAIL, ADMIN_PASSWORD, canRun, Client, clearRooms, deskBooking, e
 
 const run = canRun ? describe : describe.skip;
 const ROOM = { id: 'room-it-981', roomNumber: 981 };
-const KEYS = ['guest_app_places', 'guest_app_wifi'];
+const KEYS = ['guest_app_places', 'guest_app_wifi', 'guest_app', 'guest_app_offers'];
 
 run('Guest app: Explore and settings (integration)', () => {
   const admin = new Client();
@@ -117,6 +117,54 @@ run('Guest app: Explore and settings (integration)', () => {
     expect(put.json.value.networks[0].password).toBe('it-secret-pass-981');
     const leaked = await sql`select 1 from pms.audit_log where entity_id = 'guest_app_wifi' and (before::text like '%it-secret-pass-981%' or after::text like '%it-secret-pass-981%')`;
     expect(leaked.length).toBe(0);
+  });
+
+  it('main settings are sanitised and reach guests: house rules, links, unsafe values dropped', async () => {
+    const r0 = await manager.req('/api/stay-admin/settings?section=main');
+    expect(r0.status).toBe(200);
+    expect(r0.json.value.quickActions.length).toBeGreaterThan(5);
+    const value = {
+      ...r0.json.value,
+      heroImage: 'https://example.com/hotlinked.jpg',
+      houseRules: [{ id: 'rule-quiet', title: 'Quiet hours', body: 'Please keep it down after **10 pm**.' }],
+      idConsentText: 'We keep IDs for one year.',
+      links: { ...r0.json.value.links, googleReviewUrl: 'javascript:alert(1)', instagram: 'https://instagram.com/it-test' },
+      quickActions: [...r0.json.value.quickActions, { id: 'qa-x', label: 'Evil', icon: 'link', type: 'link', target: 'javascript:alert(1)', phases: ['in_house'], active: true }],
+      kitchen: { enabled: true, days: r0.json.value.kitchen.days, categories: { breakfast: { from: '07:30', to: '10:30' }, bad: { from: 'x', to: '10:00' } } },
+    };
+    const put = await manager.req('/api/stay-admin/settings?section=main', { method: 'PUT', body: { value } });
+    expect(put.status, put.json?.error).toBe(200);
+    const v = put.json.value;
+    expect(v.heroImage).toBe('');
+    expect(v.links.googleReviewUrl).toBe('');
+    expect(v.links.instagram).toBe('https://instagram.com/it-test');
+    expect(v.quickActions.find((a: any) => a.id === 'qa-x').target).toBe('');
+    expect(v.kitchen.categories).toEqual({ breakfast: { from: '07:30', to: '10:30' } });
+    expect(v.idConsentText).toBe('We keep IDs for one year.');
+
+    const rules = await guest.req('/stay/rules');
+    expect(rules.status).toBe(200);
+    expect(rules.text).toContain('Quiet hours');
+  });
+
+  it('celebration and cab presentation saves the catalogue fields without touching prices', async () => {
+    const put = await manager.req('/api/stay-admin/settings?section=offers', {
+      method: 'PUT',
+      body: {
+        value: {
+          celebrations: { 'celebration-cake': { published: true, sortOrder: 2, images: ['/images/cake.jpg', 'https://x.test/y.jpg'], description: 'd', terms: 't', originalPrice: 1500, timeSlots: ['19:00', '25:00'], leadHours: 12, maxQuantity: 9 } },
+          rides: { sedan: { published: false, sortOrder: 1, label: 'Dzire', timeSlots: ['06:00'], leadHours: 4 } },
+          routes: { 'route-x': { dateRule: 'during_stay' }, 'route-y': { dateRule: 'someday' } },
+          extra: 'ignored',
+        },
+      },
+    });
+    expect(put.status, put.json?.error).toBe(200);
+    const v = put.json.value;
+    expect(v.celebrations['celebration-cake']).toMatchObject({ images: ['/images/cake.jpg'], originalPrice: 1500, timeSlots: ['19:00'], leadHours: 12, maxQuantity: 5 });
+    expect(v.rides.sedan).toMatchObject({ published: false, label: 'Dzire', leadHours: 4 });
+    expect(v.routes).toEqual({ 'route-x': { dateRule: 'during_stay' } });
+    expect(v.extra).toBeUndefined();
   });
 
   it('guests and signed-out visitors cannot read or change settings', async () => {
