@@ -16,9 +16,13 @@ const ALERT_LABELS: Record<string, string> = {
 
 interface StaffOrderFlashProps {
   onViewOrders?: () => void;
+  /** Guest-app service requests are handled in Operations, not Orders. */
+  onViewRequests?: () => void;
+  /** Guest feedback is read in Website Settings → Guest app. */
+  onViewFeedback?: () => void;
 }
 
-export default function StaffOrderFlash({ onViewOrders }: StaffOrderFlashProps) {
+export default function StaffOrderFlash({ onViewOrders, onViewRequests, onViewFeedback }: StaffOrderFlashProps) {
   const [alerts, setAlerts] = useState<StaffAlert[]>([]);
   const seenAlertIdsRef = useRef<Set<string>>(new Set());
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -208,19 +212,27 @@ export default function StaffOrderFlash({ onViewOrders }: StaffOrderFlashProps) 
 
           {/* Action buttons */}
           <div className="flex items-center justify-end space-x-2 pt-1 border-t border-sand-100">
-            {onViewOrders && (
-              <button
-                type="button"
-                onClick={() => {
-                  handleAcknowledge(alert.id);
-                  onViewOrders();
-                }}
-                className="px-3 py-1.5 bg-sand-100 hover:bg-sand-200 text-forest-900 rounded-xl text-xs font-bold transition-colors flex items-center space-x-1 cursor-pointer"
-              >
-                <span>View in Orders</span>
-                <ArrowRight className="w-3 h-3" />
-              </button>
-            )}
+            {(() => {
+              const view =
+                alert.type === 'service_request'
+                  ? onViewRequests && { label: 'View in Operations', go: onViewRequests }
+                  : alert.type === 'feedback'
+                  ? onViewFeedback && { label: 'View feedback', go: onViewFeedback }
+                  : onViewOrders && { label: 'View in Orders', go: onViewOrders };
+              return view ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleAcknowledge(alert.id);
+                    view.go();
+                  }}
+                  className="px-3 py-1.5 bg-sand-100 hover:bg-sand-200 text-forest-900 rounded-xl text-xs font-bold transition-colors flex items-center space-x-1 cursor-pointer"
+                >
+                  <span>{view.label}</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              ) : null;
+            })()}
 
             <button
               type="button"
