@@ -86,6 +86,7 @@ export default function DeskBookingModal({
   const [created, setCreated] = useState<CRMBooking[] | null>(null);
   const [copied, setCopied] = useState(false);
   const [voucherUrl, setVoucherUrl] = useState('');
+  const [voucherProgress, setVoucherProgress] = useState<{ saved: number; expected: number } | null>(null);
 
   const fromHolds = useMemo(() => prefill?.fromHolds || [], [prefill]);
   const fromHoldIds = useMemo(() => fromHolds.map((h) => h.id), [fromHolds]);
@@ -121,6 +122,7 @@ export default function DeskBookingModal({
     setCreated(null);
     setCopied(false);
     setVoucherUrl('');
+    setVoucherProgress(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, mode]);
 
@@ -230,6 +232,27 @@ export default function DeskBookingModal({
 
     const groupId = lines.length > 1 ? newGroupId() : undefined;
     const guestId = `guest-${newGroupId().slice(4)}`;
+    // Every room carries the lead guest's ID. For a group, upload the photos once and give each
+    // room the stored file, instead of sending the same photos again with every room.
+    let idFrontRef = idFront;
+    let idBackRef = idBack;
+    if (groupId) {
+      const uploadOnce = async (dataUrl: string) => {
+        if (!dataUrl.startsWith('data:')) return dataUrl;
+        try {
+          const res = await fetch('/api/uploads', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ kind: 'id_document', dataUrl }),
+          });
+          const json = await res.json().catch(() => null);
+          return res.ok && json?.file?.url ? (json.file.url as string) : dataUrl;
+        } catch {
+          return dataUrl; // offline: the photo goes with each room as before
+        }
+      };
+      [idFrontRef, idBackRef] = await Promise.all([idFront ? uploadOnce(idFront) : Promise.resolve(''), idBack ? uploadOnce(idBack) : Promise.resolve('')]);
+    }
     const results: CRMBooking[] = [];
     priced.forEach((p, i) => {
       const hold = fromHolds.find((h) => h.roomId === p.line.roomId);
@@ -275,8 +298,8 @@ export default function DeskBookingModal({
           idType,
           idNumber: idNumber.trim() || undefined,
           // Each room's booking carries the lead guest's ID (check-in is per room)
-          idDocumentUrl: idFront || undefined,
-          idDocumentBackUrl: idBack || undefined,
+          idDocumentUrl: idFrontRef || undefined,
+          idDocumentBackUrl: idBackRef || undefined,
           city: guestCity.trim() || undefined,
           state: guestState,
           nationality,
@@ -304,7 +327,11 @@ export default function DeskBookingModal({
   useEffect(() => {
     if (!created || isCheckIn || voucherUrl) return;
     let cancelled = false;
-    void getVoucherLink(created[0].id).then((url) => {
+    void getVoucherLink(created[0].id, {
+      onProgress: (saved, expected) => {
+        if (!cancelled) setVoucherProgress({ saved, expected });
+      },
+    }).then((url) => {
       if (!cancelled && url) setVoucherUrl(url);
     });
     return () => {
@@ -380,7 +407,11 @@ export default function DeskBookingModal({
                   <p className="font-bold text-sm flex items-center gap-1.5">
                     <FileText className="w-4 h-4" /> Booking voucher
                   </p>
-                  <p className="text-[11px] text-forest-700">{voucherUrl ? 'Ready. Sends to the guest’s WhatsApp with the voucher link.' : 'Preparing the voucher link…'}</p>
+                  <p className="text-[11px] text-forest-700">{voucherUrl
+                      ? 'Ready. Sends to the guest’s WhatsApp with the voucher link.'
+                      : voucherProgress && voucherProgress.expected > 1
+                      ? `Saving rooms… ${voucherProgress.saved} of ${voucherProgress.expected}. The voucher is ready once all are saved.`
+                      : 'Preparing the voucher link…'}</p>
                 </div>
                 <a
                   href={voucherUrl ? `https://wa.me/${waDigits(guestPhone)}?text=${encodeURIComponent(message)}` : undefined}

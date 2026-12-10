@@ -52,6 +52,7 @@ jobs:
           TEST_BASE_URL: http://localhost:3000
           TEST_ADMIN_EMAIL: ci-admin@example.com
           TEST_ADMIN_PASSWORD: CiFirstPass123
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/savera_ci
       - name: Pricing parity (incl. write test)
         run: |
           npm run check:pricing -- http://localhost:3000

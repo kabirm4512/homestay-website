@@ -41,6 +41,20 @@ export default async function VoucherPage({ params }: { params: { token: string 
     );
   }
 
+  if (v.incomplete) {
+    // The desk is still saving the rooms of this booking: never show a voucher with rooms missing.
+    return (
+      <main className="min-h-screen bg-[#FAF6EE] flex items-center justify-center p-6 font-sans">
+        <div className="max-w-sm text-center space-y-2" role="status">
+          <h1 className="font-serif text-2xl font-bold text-[#142820]">Your voucher is being prepared</h1>
+          <p className="text-sm text-[#5C6D66]">
+            {`${v.site.name} is still saving the rooms of this booking (${v.incomplete.saved} of ${v.incomplete.expected} so far). Please refresh this page in a minute.`}
+          </p>
+        </div>
+      </main>
+    );
+  }
+
   const st = STATUS[v.status];
   const guests = v.rooms.reduce((s, r) => s + r.adults, 0);
   const kids = v.rooms.reduce((s, r) => s + r.children, 0);

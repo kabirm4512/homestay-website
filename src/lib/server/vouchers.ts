@@ -1,7 +1,8 @@
 import type { CRMBooking, MealPlan } from '@/types/crm';
 import type { SiteInfo } from '@/types';
 import { createToken, verifyToken } from './auth/tokens';
-import { getCrmBooking, listCrmBookings } from './repos/bookings';
+import { crmFromRow, getCrmBooking, BookingRow } from './repos/bookings';
+import { getSql } from './db';
 import { findPhysicalRoom } from './repos/physical-rooms';
 import { findFolioByBookingId } from './folio-store';
 import { getSetting, SETTINGS } from './repos/settings';
@@ -39,6 +40,11 @@ export interface VoucherRoom {
 }
 
 export interface VoucherData {
+  /**
+   * Set when the server does not hold every room of the group yet (the desk is still saving
+   * them): the page says so instead of showing a voucher with rooms missing.
+   */
+  incomplete?: { saved: number; expected: number };
   references: string[];
   status: 'confirmed' | 'checked_in' | 'checked_out' | 'cancelled' | 'hold';
   issuedAt: string;
@@ -72,6 +78,29 @@ function maskPhone(phone: string): string {
   return `${'•'.repeat(Math.max(0, Math.min(6, d.length - 4)))}${d.slice(-4)}`;
 }
 
+/** Every booking of a group as the server holds it (cancelled ones included; deleted ones not). */
+async function groupBookings(groupId: string): Promise<CRMBooking[]> {
+  const sql = getSql();
+  const rows = await sql<BookingRow[]>`
+    select * from pms.bookings
+    where kind = 'crm' and deleted_at is null and data->>'groupId' = ${groupId}`;
+  return rows.map(crmFromRow);
+}
+
+/**
+ * How many rooms of a booking's group the server holds, against how many were booked.
+ * A group is saved room by room from the desk, so for a moment after booking (longer on a
+ * slow connection) only some rooms may be saved. Vouchers wait until all are.
+ */
+export async function voucherGroupProgress(bookingId: string): Promise<{ found: boolean; saved: number; expected: number }> {
+  const main = await getCrmBooking(bookingId);
+  if (!main) return { found: false, saved: 0, expected: 1 };
+  if (!main.groupId) return { found: true, saved: 1, expected: 1 };
+  const members = await groupBookings(main.groupId);
+  const expected = Math.max(members.length, ...members.map((b) => Number(b.groupSize) || 0));
+  return { found: true, saved: members.length, expected };
+}
+
 /** The voucher for a signed token, or null when the link is invalid or the booking is gone. */
 export async function loadVoucher(token: string): Promise<VoucherData | null> {
   const claims = verifyToken<{ v: string }>(token);
@@ -81,9 +110,13 @@ export async function loadVoucher(token: string): Promise<VoucherData | null> {
 
   // The whole group (rooms booked together), else just this booking
   let stays: CRMBooking[] = [main];
+  let incomplete: VoucherData['incomplete'];
   if (main.groupId) {
-    const all = await listCrmBookings();
-    stays = all.filter((b) => b.groupId === main.groupId && (b.bookingStatus !== 'cancelled' || b.id === main.id));
+    const members = await groupBookings(main.groupId);
+    const expected = Math.max(members.length, ...members.map((b) => Number(b.groupSize) || 0));
+    if (members.length < expected) incomplete = { saved: members.length, expected };
+    stays = members.filter((b) => b.bookingStatus !== 'cancelled' || b.id === main.id);
+    if (!stays.some((b) => b.id === main.id)) stays.push(main);
   }
   stays.sort((a, b) => a.roomNumber - b.roomNumber);
 
@@ -134,6 +167,7 @@ export async function loadVoucher(token: string): Promise<VoucherData | null> {
   const plan = main.mealPlan as MealPlan;
 
   return {
+    ...(incomplete ? { incomplete } : {}),
     references: Array.from(new Set(stays.map((b) => b.bookingReference))),
     status,
     issuedAt: new Date().toISOString(),

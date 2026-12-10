@@ -276,7 +276,11 @@ interface CRMContextType {
   /** Can all these rooms be booked for these dates? Returns one message per problem (empty = fine). */
   checkGroupRooms: (input: { roomIds: string[]; checkInDate: string; checkOutDate: string; fromHoldIds?: string[]; checkInNow?: boolean }) => Promise<{ roomId: string; message: string }[] | null | 'unavailable'>;
   /** The shareable booking-voucher link (absolute URL) for a booking and its group. */
-  getVoucherLink: (bookingId: string) => Promise<string | null>;
+  /**
+   * The booking voucher link. For a group it waits (up to ~90 s) until the server holds every
+   * room, reporting progress, so a voucher never goes out with rooms missing.
+   */
+  getVoucherLink: (bookingId: string, opts?: { onProgress?: (saved: number, expected: number) => void }) => Promise<string | null>;
   /**
    * Managers: adds food, a transfer, a rental or a celebration to a guest's bill. Placed
    * through the guest ordering path and priced on the server; resolves the charged amount,
@@ -523,10 +527,27 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     // Batches that never reached the server (offline, timeout, 5xx) are kept and retried,
     // not dropped. Batches the server refused for a rule are not retried.
     const unsent: ClientSyncOp[] = [];
+    // A booking save is heavy on the server (inventory lock, availability check, ID photos), so
+    // a request carries at most two: a group of rooms is never cut short by a request time or
+    // size limit (which left some rooms of a group unsaved for a while).
+    const batches: ClientSyncOp[][] = [];
+    let current: ClientSyncOp[] = [];
+    let heavy = 0;
+    for (const op of ops) {
+      const isHeavy = op.collection === 'crmBookings';
+      if (current.length >= 50 || (isHeavy && heavy >= 2)) {
+        batches.push(current);
+        current = [];
+        heavy = 0;
+      }
+      current.push(op);
+      if (isHeavy) heavy += 1;
+    }
+    if (current.length > 0) batches.push(current);
     let i = 0;
     try {
-      for (; i < ops.length; i += 50) {
-        const batch = ops.slice(i, i + 50);
+      for (; i < batches.length; i += 1) {
+        const batch = batches[i];
         const res = await fetch('/api/crm/mutate', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -552,7 +573,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
         }
       }
     } catch {
-      unsent.push(...ops.slice(i)); // network failure: this batch and every later one
+      unsent.push(...batches.slice(i).flat()); // network failure: this batch and every later one
     } finally {
       pendingOpsRef.current -= 1;
       lastFlushDoneRef.current = Date.now();
@@ -1143,10 +1164,38 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const getVoucherLink: CRMContextType['getVoucherLink'] = async (bookingId) => {
-    const { ok, json } = await postJson('/api/vouchers', { bookingId });
-    if (!ok || !json?.path) return null;
-    return `${typeof window !== 'undefined' ? window.location.origin : ''}${json.path}`;
+  const getVoucherLink: CRMContextType['getVoucherLink'] = async (bookingId, opts = {}) => {
+    const deadline = Date.now() + 90_000;
+    for (;;) {
+      let res: Response;
+      let json: any = null;
+      try {
+        res = await fetch('/api/vouchers', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bookingId }) });
+        json = await res.json().catch(() => null);
+      } catch {
+        showToast('You appear to be offline. The voucher link could not be prepared.', 'error');
+        return null;
+      }
+      if (res.ok && json?.success && json.path) return `${typeof window !== 'undefined' ? window.location.origin : ''}${json.path}`;
+      if (res.status === 409 && json?.code === 'GROUP_INCOMPLETE') {
+        const saved = Number(json.saved) || 0;
+        const expected = Number(json.expected) || 1;
+        opts.onProgress?.(saved, expected);
+        if (Date.now() < deadline) {
+          // Rooms still waiting on this device are sent now rather than after the retry delay.
+          if (opQueueRef.current.length > 0 && pendingOpsRef.current === 0) {
+            if (flushTimerRef.current) clearTimeout(flushTimerRef.current);
+            void flushOps();
+          }
+          await new Promise((r) => setTimeout(r, 2500));
+          continue;
+        }
+        showToast(`Rooms are still being saved (${saved} of ${expected}). Keep this tab open and share the voucher again in a minute.`, 'error');
+        return null;
+      }
+      showToast(json?.error || 'Could not prepare the voucher link. Please try again.', 'error');
+      return null;
+    }
   };
 
   const addDeskItem: CRMContextType['addDeskItem'] = async (input) => {
