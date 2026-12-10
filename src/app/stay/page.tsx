@@ -1,20 +1,20 @@
 import { Suspense } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { BedDouble, CalendarDays, ChevronRight, ClipboardCheck, Users } from 'lucide-react';
 import QuickActions from '@/components/stay/QuickActions';
 import WeatherChip from '@/components/stay/WeatherChip';
 import OfferCards from '@/components/stay/OfferCards';
+import ReservationCard from '@/components/stay/ReservationCard';
+import FeedbackCard from '@/components/stay/FeedbackCard';
+import { getFeedback } from '@/lib/server/stay/feedback';
 import { loadOfferCatalog } from '@/lib/server/stay/offers';
 import { getStayContextForPage } from '@/lib/server/stay/context';
 import { getGuestAppSettings, getPropertyInfo, getWifiNetworks } from '@/lib/server/stay/settings-repo';
-import { heroImage, resolveQuickActions, statusChipKey } from '@/lib/server/stay/home';
+import { heroImage, resolveQuickActions } from '@/lib/server/stay/home';
 import { registrationProgress } from '@/lib/server/stay/registrations-progress';
 import { getStayWeather } from '@/lib/server/stay/weather';
 import { dictionaryFor, requestLang } from '@/lib/stay/i18n/dictionaries';
 import { translate } from '@/lib/stay/i18n/t';
-import { formatDay } from '@/lib/stay/format';
-import { nightsBetween } from '@/lib/tariff-calculator';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,15 +31,13 @@ export default async function StayHome() {
   const t = (k: string, v?: Record<string, string | number>) => translate(dict, k, v);
   const b = ctx.booking;
   const offersOpen = ctx.caps.celebrations || ctx.caps.pickupRides || ctx.caps.allRides;
-  const [hero, progress, catalog] = await Promise.all([
+  const [hero, progress, catalog, feedback] = await Promise.all([
     heroImage(settings),
     registrationProgress(ctx.relatedIds, b.adultsCount || 1),
     offersOpen ? loadOfferCatalog(ctx) : Promise.resolve(null),
+    ctx.caps.feedback ? getFeedback(ctx.relatedIds) : Promise.resolve(null),
   ]);
   const firstName = (b.guest?.fullName || '').trim().split(/\s+/)[0] || '';
-  const nights = nightsBetween(b.checkInDate, b.checkOutDate) || b.totalNights || 1;
-  const adults = b.adultsCount || 1;
-  const children = b.childrenCount || 0;
   const actions = resolveQuickActions(settings, ctx, property, wifi.length, dict);
   const phase = ctx.caps.phase;
   const allRegistered = progress.registered >= progress.required;
@@ -83,66 +81,9 @@ export default async function StayHome() {
         )}
       </div>
 
-      <section className="mx-4 rounded-3xl border border-sand-200 bg-white p-4 shadow-sm" aria-label={t('home.reservation')}>
-        <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-forest-600">{t('home.reference')}</p>
-            <p className="font-mono text-base font-bold text-forest-950 break-all">{b.bookingReference}</p>
-          </div>
-          <span className="shrink-0 whitespace-nowrap rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-900">{t(statusChipKey(ctx))}</span>
-        </div>
-        <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-          <div className="col-span-2 flex items-start gap-2">
-            <BedDouble className="mt-0.5 w-4 h-4 shrink-0 text-[#C5A059]" aria-hidden />
-            <div>
-              <dt className="sr-only">{t('home.room')}</dt>
-              <dd className="font-semibold text-forest-950">
-                {b.roomNumber ? `${b.roomName} · ${t('home.room')} ${b.roomNumber}` : <span className="font-normal text-forest-700">{b.roomName ? `${b.roomName} · ` : ''}{t('home.roomPending')}</span>}
-              </dd>
-            </div>
-          </div>
-          <div className="flex items-start gap-2">
-            <CalendarDays className="mt-0.5 w-4 h-4 shrink-0 text-[#C5A059]" aria-hidden />
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-forest-600">{t('home.checkIn')}</dt>
-              <dd className="font-semibold text-forest-950">{formatDay(b.checkInDate, lang)}</dd>
-              {property.checkInTime && <dd className="text-xs text-forest-700">{t('home.from', { time: property.checkInTime })}</dd>}
-            </div>
-          </div>
-          <div className="flex items-start gap-2">
-            <CalendarDays className="mt-0.5 w-4 h-4 shrink-0 text-[#C5A059]" aria-hidden />
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-forest-600">{t('home.checkOut')}</dt>
-              <dd className="font-semibold text-forest-950">{formatDay(b.checkOutDate, lang)}</dd>
-              {property.checkOutTime && <dd className="text-xs text-forest-700">{t('home.by', { time: property.checkOutTime })}</dd>}
-            </div>
-          </div>
-          <div className="col-span-2 flex items-center gap-2 text-forest-800">
-            <Users className="w-4 h-4 shrink-0 text-[#C5A059]" aria-hidden />
-            <dt className="sr-only">{t('home.guests')}</dt>
-            <dd>
-              {adults === 1 ? t('home.adults.one') : t('home.adults.other', { n: adults })}
-              {children > 0 ? ` · ${children === 1 ? t('home.children.one') : t('home.children.other', { n: children })}` : ''}
-              {' · '}
-              {nights === 1 ? t('home.nights.one') : t('home.nights.other', { n: nights })}
-            </dd>
-          </div>
-        </dl>
-        {ctx.caps.onlineCheckIn && (
-          <Link
-            href="/stay/check-in"
-            className={`mt-3 flex min-h-[44px] items-center justify-between gap-2 rounded-2xl px-3 text-sm font-semibold ${
-              allRegistered ? 'bg-emerald-50 text-emerald-900' : 'bg-amber-50 text-amber-900'
-            }`}
-          >
-            <span className="flex items-center gap-2">
-              <ClipboardCheck className="w-4 h-4" aria-hidden />
-              {t('home.registration', { done: progress.registered, total: progress.required })}
-            </span>
-            <ChevronRight className="w-4 h-4" aria-hidden />
-          </Link>
-        )}
-      </section>
+      <div className="px-4">
+        <ReservationCard ctx={ctx} t={t} lang={lang} property={property} progress={ctx.caps.onlineCheckIn ? progress : null} />
+      </div>
 
       <QuickActions
         actions={actions}
@@ -150,6 +91,16 @@ export default async function StayHome() {
       />
 
       {catalog && <OfferCards catalog={catalog} t={t} pickupsOnly={!ctx.caps.allRides} />}
+
+      {ctx.caps.feedback && (
+        <div className="px-4">
+          <FeedbackCard
+            initial={feedback ? { rating: feedback.rating, comment: feedback.comment || '' } : null}
+            googleReviewUrl={settings.links.googleReviewUrl}
+            departed={phase === 'departed'}
+          />
+        </div>
+      )}
     </div>
   );
 }

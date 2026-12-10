@@ -26,6 +26,7 @@ import {
 import { useCRM } from '@/context/CRMContext';
 import { CRMBooking, PaymentMethod } from '@/types/crm';
 import { folioForBooking } from '@/lib/folio-links';
+import PrintBillModal from './PrintBillModal';
 import { SERVICE_GROUP_NAMES, serviceGroup } from '@/lib/guest-bills';
 import FolioLinesPanel from './FolioLinesPanel';
 import AddChargeModal from './AddChargeModal';
@@ -61,6 +62,7 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
 
   // Collection Form State
   const [collectionAmount, setCollectionAmount] = useState<number>(() => balanceDue);
+  const [printOpen, setPrintOpen] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('upi');
   const [transactionRef, setTransactionRef] = useState('');
   const [checkoutNotes, setCheckoutNotes] = useState('');
@@ -275,6 +277,15 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
 
           {/* The bill exactly as stored, with the desk actions */}
           <FolioLinesPanel folio={folio} booking={booking} />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={() => setPrintOpen(true)}
+              className="min-h-[40px] px-3 rounded-xl bg-white border border-[#E5DEC9] text-[#142820] font-bold text-xs flex items-center gap-1.5 hover:bg-[#FAF8F5]"
+            >
+              <Printer className="w-4 h-4 text-[#C5A059]" /> Print bill (choose parts)…
+            </button>
+          </div>
 
           {canAddFoodBill && !isSettledSuccess && (
             <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -742,6 +753,7 @@ export default function GuestCheckoutModal({ isOpen, onClose, booking }: GuestCh
       </div>
     </div>
     {foodBillOpen && booking && <AddChargeModal booking={booking} foodBill onClose={() => setFoodBillOpen(false)} />}
+    {printOpen && booking && <PrintBillModal booking={booking} onClose={() => setPrintOpen(false)} />}
     </>
   );
 }

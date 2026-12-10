@@ -27,6 +27,7 @@ import {
   CalendarCheck,
   PauseCircle,
   Users,
+  Printer,
 } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import { CRMBooking, PhysicalRoom, RoomTapeStatus, MealPlan } from '@/types/crm';
@@ -37,6 +38,7 @@ import CheckInModal from './tape/CheckInModal';
 import AddChargeModal from './AddChargeModal';
 import GuestAppLinkPanel from './GuestAppLinkPanel';
 import GuestRegistrationsPanel from './GuestRegistrationsPanel';
+import PrintBillModal from './PrintBillModal';
 import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
 import { blockIsActive, bookingTakesRoom, cellActions, describeHoldExpiry, holdLabel, roomViewLabel, roomViewShort } from '@/lib/tape-rules';
 import type { RoomBlock } from '@/types/crm';
@@ -74,6 +76,7 @@ export default function TapeChart() {
   };
 
   const [checkoutBooking, setCheckoutBooking] = useState<CRMBooking | null>(null);
+  const [printFor, setPrintFor] = useState<CRMBooking | null>(null);
   const [addingTo, setAddingTo] = useState<CRMBooking | null>(null);
 
   // Date range state: start date for the 10-day viewing window
@@ -867,6 +870,16 @@ export default function TapeChart() {
                       <Plus className="w-4 h-4" /> Add to bill
                     </button>
                   )}
+                  {(currentUser?.role === 'admin' || currentUser?.role === 'manager') && selectedBooking.bookingStatus !== 'cancelled' && (
+                    <button
+                      type="button"
+                      onClick={() => setPrintFor(selectedBooking)}
+                      className="min-h-[44px] px-3 py-2 bg-white hover:bg-sand-50 border border-sand-300 text-[#142820] font-bold text-xs rounded-xl flex items-center gap-1.5"
+                      title="Print a bill: choose room, food, add-ons… A4 or receipt"
+                    >
+                      <Printer className="w-4 h-4" /> Print bill
+                    </button>
+                  )}
                   {selectedBooking.bookingStatus === 'checked_out' || selectedBooking.bookingStatus === 'cancelled' ? (
                     <span className="text-xs font-bold uppercase text-forest-600">{selectedBooking.bookingStatus.replace('_', ' ')}</span>
                   ) : selectedBooking.bookingStatus !== 'checked_in' ? (
@@ -1427,6 +1440,7 @@ export default function TapeChart() {
       )}
 
       {addingTo && <AddChargeModal booking={addingTo} onClose={() => setAddingTo(null)} />}
+      {printFor && <PrintBillModal booking={printFor} onClose={() => setPrintFor(null)} />}
     </div>
   );
 }
