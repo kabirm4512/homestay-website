@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import { HousekeepingTask, TransportRequest, HousekeepingStatus } from '@/types/crm';
+import GuestRequestsPanel from './GuestRequestsPanel';
 
 export default function OperationsHub() {
   const {
@@ -94,6 +95,9 @@ export default function OperationsHub() {
 
   return (
     <div className="space-y-8">
+      {/* Guest requests from the stay app (housekeeping, maintenance, front desk) */}
+      <GuestRequestsPanel showToast={showToast} />
+
       {/* SECTION 1: Front Desk Live Tally */}
       <div>
         <div className="flex items-center justify-between mb-4">

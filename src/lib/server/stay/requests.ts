@@ -135,3 +135,37 @@ export async function updateRequestStatus(input: {
     return after;
   });
 }
+
+/** A request as the guest sees it, in their language. */
+export interface GuestRequestView {
+  id: string;
+  label: string;
+  group: string;
+  status: RequestStatus;
+  scheduledFor: string;
+  note: string;
+  declineReason: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function guestRequestView(row: ServiceRequestRow, types: ServiceRequestType[], dict: Record<string, string>): GuestRequestView {
+  let label = row.label;
+  if (row.request_type === 'rq-cab-quote') {
+    label = `${dict['rq.cab_quote'] || 'Cab quote'}: ${row.label.replace(/^Cab quote:\s*/, '')}`;
+  } else {
+    const type = types.find((t) => t.id === row.request_type);
+    if (type && !type.label && type.builtin && dict[`rq.${type.builtin}`]) label = dict[`rq.${type.builtin}`];
+  }
+  return {
+    id: row.id,
+    label,
+    group: row.group_key,
+    status: row.status,
+    scheduledFor: row.scheduled_for,
+    note: row.note || '',
+    declineReason: row.decline_reason || '',
+    createdAt: new Date(row.created_at).toISOString(),
+    updatedAt: new Date(row.updated_at).toISOString(),
+  };
+}
