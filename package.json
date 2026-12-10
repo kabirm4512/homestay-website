@@ -11,7 +11,8 @@
     "test": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
     "check:pricing": "node --experimental-strip-types scripts/check-pricing-parity.mts",
-    "db:import-json": "tsx scripts/import-json-store.ts"
+    "db:import-json": "tsx scripts/import-json-store.ts",
+    "screenshots:guest-app": "tsx scripts/guest-app-screenshots.mts"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",
@@ -32,6 +33,7 @@
     "autoprefixer": "^10.4.20",
     "eslint": "^8.57.1",
     "eslint-config-next": "14.2.15",
+    "playwright": "^1.63.0",
     "postcss": "^8.4.47",
     "tailwindcss": "^3.4.14",
     "tsx": "^4.23.15",

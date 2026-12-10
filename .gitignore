@@ -36,3 +36,6 @@ next-env.d.ts
 
 # agents & ai configs
 .agents/
+
+# guest app screenshots (scripts/guest-app-screenshots.mts)
+/test-results/

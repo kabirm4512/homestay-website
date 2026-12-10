@@ -41,7 +41,12 @@ class Client {
     return { status: res.status, json: json as any };
   }
   async signIn(email: string, password: string, newPassword?: string) {
-    const r = await this.req('/api/auth/login', { method: 'POST', body: { email, password } });
+    let r = await this.req('/api/auth/login', { method: 'POST', body: { email, password } });
+    // Another test file may already have changed the first admin's password.
+    if (r.status !== 200 && newPassword) {
+      r = await this.req('/api/auth/login', { method: 'POST', body: { email, password: newPassword } });
+      if (r.status === 200) return r.json.user;
+    }
     if (r.status !== 200) throw new Error(`login failed for ${email}: ${r.status} ${r.json?.error}`);
     if (r.json.user?.mustChangePassword) {
       if (!newPassword) throw new Error(`${email} must change password first`);
