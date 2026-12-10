@@ -129,6 +129,8 @@ run('Guest app: stay links and phases (integration)', () => {
       const old = await new Client().raw(oldPath);
       expect(new URL(old.headers.get('location') || '', 'http://x').pathname).toBe('/s/expired');
       expect((await guest.req('/api/stay/capabilities')).status).toBe(401);
+      // ...on the older guest endpoints too
+      expect((await guest.req('/api/guest/session')).json?.booking).toBeFalsy();
 
       const fresh = new Client();
       await fresh.raw(again.json.path);
@@ -150,6 +152,47 @@ run('Guest app: stay links and phases (integration)', () => {
       await insertBooking(sql, deskBooking({ id, roomId: ROOM_B.id, roomNumber: ROOM_B.roomNumber, checkInDate: addCalendarDays(today, 9), checkOutDate: addCalendarDays(today, 10) }), 'cancelled');
       const r = await admin.req('/api/stay-admin/links', { method: 'POST', body: { bookingId: id } });
       expect(r.status).toBe(409);
+    });
+  });
+
+  describe('old ways in lead to the same /stay app', () => {
+    it('Booking ID + mobile sign-in, and the room QR code, open /stay', async () => {
+      const id = `bk-it-old-${uid()}`;
+      await clearRooms(sql, [ROOM.id]);
+      const record = deskBooking({
+        id,
+        roomId: ROOM.id,
+        roomNumber: ROOM.roomNumber,
+        checkInDate: addCalendarDays(today, -1),
+        checkOutDate: addCalendarDays(today, 1),
+        guest: { id: `g-${id}`, fullName: 'Oldway Guest', phone: '9000000931', documentStatus: 'pending', totalLifetimeStays: 1 },
+      });
+      await insertBooking(sql, record, 'checked_in');
+
+      const bySignIn = new Client();
+      const signIn = await bySignIn.req('/api/guest/session', { method: 'POST', body: { reference: record.bookingReference, phone: '9000000931' } });
+      expect(signIn.status, signIn.json?.error).toBe(200);
+      const page = await bySignIn.req('/stay');
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('Oldway');
+      expect((await bySignIn.req('/api/stay/capabilities')).json.phase).toBe('in_house');
+
+      const [room] = await sql<{ qr_token: string }[]>`select qr_token from pms.physical_rooms where id = ${ROOM.id}`;
+      const byQr = new Client();
+      const qr = await byQr.req(`/api/checkin?room=${ROOM.roomNumber}&t=${encodeURIComponent(room.qr_token)}`);
+      expect(qr.status).toBe(200);
+      expect(qr.json.booking).toBeTruthy();
+      const qrPage = await byQr.req('/stay');
+      expect(qrPage.text).toContain('Oldway');
+
+      // The old pages still exist (their sign-in step, then a redirect into /stay)
+      expect((await new Client().req('/guest-portal')).status).toBe(200);
+      expect((await new Client().req(`/concierge?room=${ROOM.roomNumber}&t=x`)).status).toBe(200);
+      // Without a session /stay asks the guest to open their link
+      const none = await new Client().req('/stay');
+      expect(none.status).toBe(200);
+      expect(none.text).not.toContain('Oldway');
+      expect(none.text).toContain('/guest-portal');
     });
   });
 

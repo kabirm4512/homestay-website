@@ -26,6 +26,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // The guest stay app holds a guest's private details: never cached on the device.
+  if (/^\/(stay|s)(\/|$)/.test(url.pathname)) return;
+
   // Pages: network first (a new release and new prices show at once); cache only when offline.
   if (req.mode === 'navigate') {
     event.respondWith(

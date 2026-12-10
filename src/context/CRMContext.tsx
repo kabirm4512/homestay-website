@@ -685,6 +685,13 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
 
   // Initial load: who is signed in? Then load the right data.
   useEffect(() => {
+    // The guest stay app (/stay, /s/…) renders its own data on the server. None of the CRM's
+    // loading or polling runs there: guests are often on patchy hill-station data. (Links out
+    // of the stay app are full page loads, so this provider starts afresh on other pages.)
+    if (/^\/(stay|s)(\/|$)/.test(window.location.pathname)) {
+      setAuthStatus('signed_out');
+      return;
+    }
     try {
       // Remove the old insecure session keys. Old front-desk DATA is left in place until an
       // admin moves it to the server (see LegacyDataMigration); only the plain-text passwords

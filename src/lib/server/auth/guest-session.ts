@@ -1,6 +1,7 @@
 import type { NextResponse } from 'next/server';
 import { createToken, verifyToken, readCookie, cookieOptions } from './tokens';
 import { getBookingRow, BookingRow } from '../repos/bookings';
+import { isStayLinkUsable } from '../stay/links';
 import { addCalendarDays, todayInIST } from '@/lib/tariff-calculator';
 
 /**
@@ -47,6 +48,8 @@ export function clearGuestSession(response: NextResponse): void {
 export async function getGuestBooking(request: Request): Promise<BookingRow | null> {
   const claims = verifyToken<GuestClaims>(readCookie(request, GUEST_COOKIE));
   if (!claims || claims.t !== 'guest' || typeof claims.bid !== 'string') return null;
+  // A session opened from a stay link ends when the link is replaced or turned off.
+  if (claims.lid && !(await isStayLinkUsable(claims.lid, claims.bid))) return null;
   const row = await getBookingRow(claims.bid);
   if (!row || row.status === 'cancelled') return null;
   const checkOut = typeof row.check_out === 'string' ? row.check_out.slice(0, 10) : row.check_out.toISOString().slice(0, 10);

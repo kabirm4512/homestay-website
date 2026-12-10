@@ -237,8 +237,10 @@ export function useLiveTariffs(): LiveTariffState {
   };
 }
 
-// Warm the cache as early as possible on page load (the rooms section reads it when it mounts)
-if (typeof window !== 'undefined') {
+// Warm the cache as early as possible on page load (the rooms section reads it when it mounts).
+// Not in the guest stay app (/stay, /s/…): it shows no room prices and guests are often on
+// patchy data, so it neither loads nor polls them.
+if (typeof window !== 'undefined' && !/^\/(stay|s)(\/|$)/.test(window.location.pathname)) {
   fetchLiveTariffs().catch(() => {});
   startLiveSync();
 }

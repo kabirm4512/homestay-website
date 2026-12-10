@@ -1,0 +1,7 @@
+/* Guest app: Bengali and Devanagari text uses the self-hosted Noto fonts; Latin text keeps the site's fonts. */
+.stay-script-bn { font-family: var(--font-inter), var(--font-noto-bengali), system-ui, sans-serif; }
+.stay-script-hi { font-family: var(--font-inter), var(--font-noto-devanagari), system-ui, sans-serif; }
+.stay-script-bn .font-serif { font-family: var(--font-playfair), var(--font-noto-bengali), Georgia, serif; }
+.stay-script-hi .font-serif { font-family: var(--font-playfair), var(--font-noto-devanagari), Georgia, serif; }
+.stay-scroll-x { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.stay-scroll-x::-webkit-scrollbar { display: none; }
