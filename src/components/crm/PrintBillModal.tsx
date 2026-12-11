@@ -42,7 +42,6 @@ export default function PrintBillModal({ booking, onClose }: { booking: CRMBooki
   };
   const [billTo, setBillTo] = useState('');
   const [showPending, setShowPending] = useState(true);
-  const [showAccount, setShowAccount] = useState(true);
 
   const group = useMemo(() => {
     if (!booking) return [];
@@ -93,9 +92,9 @@ export default function PrintBillModal({ booking, onClose }: { booking: CRMBooki
   const html = useMemo(
     () =>
       header
-        ? renderBillHtml(bill, { format, header: { name: header.name || 'Bill', address: header.address, phone: header.phone }, title, billTo: billTo.trim() || undefined, showPending, showAccount })
+        ? renderBillHtml(bill, { format, header: { name: header.name || 'Bill', address: header.address, phone: header.phone }, title, billTo: billTo.trim() || undefined, showPending })
         : '',
-    [bill, format, header, title, billTo, showPending, showAccount]
+    [bill, format, header, title, billTo, showPending]
   );
 
   if (!booking) return null;
@@ -204,9 +203,6 @@ export default function PrintBillModal({ booking, onClose }: { booking: CRMBooki
             </label>
             <label className="flex items-center gap-2 min-h-[32px]">
               <input type="checkbox" checked={showPending} onChange={(e) => setShowPending(e.target.checked)} /> List items awaiting confirmation (not billed)
-            </label>
-            <label className="flex items-center gap-2 min-h-[32px]">
-              <input type="checkbox" checked={showAccount} onChange={(e) => setShowAccount(e.target.checked)} /> Show the whole stay’s balance on a partial bill
             </label>
 
             <div className="rounded-2xl bg-sand-50 border border-sand-200 p-3 space-y-1">

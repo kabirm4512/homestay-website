@@ -129,21 +129,22 @@ describe('bill composer', () => {
     expect(bill).toMatchObject({ total: 9000, paid: 2000, balance: 7000 });
   });
 
-  it('renders roll receipts at the printable width with readable text, pending items apart and the whole-stay box', () => {
+  it('renders roll receipts at the printable width with readable text, pending items apart and only the chosen charges', () => {
     const f = folio(charges(), [pay(5000)], 0, DEFAULT_GST_CONFIG);
     const bill = composeBill([{ booking: booking(), folio: f }], ['food'], DEFAULT_GST_CONFIG);
     for (const [format, mm, pad] of [
       ['receipt58', 58, 5],
       ['receipt80', 80, 4],
     ] as const) {
-      const html = renderBillHtml(bill, { format, header: { name: 'X', address: '', phone: '' }, title: 'Food bill', showAccount: true });
+      const html = renderBillHtml(bill, { format, header: { name: 'X', address: '', phone: '' }, title: 'Food bill' });
       expect(html).toContain(`data-receipt-mm="${mm}"`);
       expect(html).toContain(`width:${mm}mm;padding:2mm ${pad}mm`);
       expect(html).toContain(';margin:0}'); // no browser header / footer
       const base = Number(/font:500 (\d+)px/.exec(html)?.[1]);
       expect(base).toBeGreaterThanOrEqual(12);
       expect(html).toContain('Awaiting confirmation – not billed');
-      expect(html).toContain('Whole stay');
+      expect(html).not.toContain('Whole stay'); // a part bill shows only its own charges
+      expect(html).not.toContain('₹10,800');
       expect(html).toContain('₹455');
       expect(html).not.toContain('NJP drop');
     }

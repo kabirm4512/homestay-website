@@ -30,7 +30,6 @@ export interface RenderOptions {
   title: string;
   billTo?: string;
   showPending?: boolean;
-  showAccount?: boolean;
   printedAt?: Date;
 }
 
@@ -101,7 +100,6 @@ function renderReceipt(bill: ComposedBill, opt: RenderOptions, roll: { paper: nu
     .join('');
 
   const pending = opt.showPending !== false ? bill.stays.flatMap((s) => s.sections.flatMap((f) => f.pendingLines)) : [];
-  const partial = bill.sections.length < 6;
   const balance = Math.max(0, bill.balance);
 
   const css = `
@@ -120,7 +118,6 @@ hr.solid{border-top:1.5px solid #000}
 .row b{white-space:nowrap;font-weight:700}
 .sec{font-weight:800;text-transform:uppercase;font-size:${roll.paper === 58 ? 11 : 12}px;margin-top:1.6mm}
 .big{font-size:${roll.paper === 58 ? 14.5 : 16}px;font-weight:800}
-.box{border:1px dashed #000;padding:1.2mm 1.5mm;margin-top:2mm}
 @media screen{html{background:#e9e6df}body{margin:12px auto;box-shadow:0 1px 6px rgba(0,0,0,.25)}}`;
 
   return `<!doctype html><html data-receipt-mm="${roll.paper}"><head><meta charset="utf-8"><title>${esc(opt.title)} – ${esc(refs)}</title><style>${css}</style></head><body>
@@ -144,11 +141,6 @@ ${bill.paid > 0 ? `<div class="row"><span>Paid</span><b>−${money(bill.paid)}</
 ${
   pending.length
     ? `<hr><div class="small"><b>Awaiting confirmation – not billed</b></div>${pending.map((l) => `<div class="row small"><span>${esc(receiptLineTitle(l.title))}</span><b>${money(l.amount)}</b></div>`).join('')}`
-    : ''
-}
-${
-  opt.showAccount && partial
-    ? `<div class="box small"><div class="row"><span><b>Whole stay${multi ? ` (${bill.stays.length} rooms)` : ''}</b></span><b></b></div><div class="row"><span>All charges</span><b>${money(bill.account.total)}</b></div><div class="row"><span>Paid</span><b>−${money(bill.account.paid)}</b></div><div class="row"><span>${bill.account.balance > 0 ? 'Balance due' : 'Paid in full'}</span><b>${money(Math.max(0, bill.account.balance))}</b></div></div>`
     : ''
 }
 <hr>
