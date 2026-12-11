@@ -5,15 +5,16 @@ import { Printer, Receipt, X } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import type { CRMBooking } from '@/types/crm';
 import { folioForBooking } from '@/lib/folio-links';
-import { BILL_SECTIONS, BillHeader, BillSection, composeBill, renderBillHtml, SECTION_NAMES, stayBillSections } from '@/lib/bill-composer';
+import { BILL_SECTIONS, BillSection, composeBill, SECTION_NAMES, stayBillSections } from '@/lib/bill-composer';
+import { BillFormat, BillHeader, DEFAULT_BILL_FORMAT, isBillFormat, renderBillHtml } from '@/lib/bill-render';
 import { printHtml } from '@/lib/print-html';
 
 const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString('en-IN', { minimumFractionDigits: 0, maximumFractionDigits: 2 })}`;
 
 /**
  * Print a bill at the desk: choose which parts to include (room, food, transfers, rentals,
- * celebrations and add-ons, other), combine a group's rooms, and print an A4 invoice or an
- * 80 mm receipt (or save as PDF from the print dialog). Figures come straight from the folio;
+ * celebrations and add-ons, other), combine a group's rooms, and print a 58 mm or 80 mm
+ * receipt (or save it as a PDF from the print dialog). Figures come straight from the folio;
  * nothing is changed or saved.
  */
 export default function PrintBillModal({ booking, onClose }: { booking: CRMBooking | null; onClose: () => void }) {
@@ -21,7 +22,24 @@ export default function PrintBillModal({ booking, onClose }: { booking: CRMBooki
   const [header, setHeader] = useState<BillHeader | null>(null);
   const [sections, setSections] = useState<BillSection[]>(BILL_SECTIONS);
   const [roomIds, setRoomIds] = useState<string[]>([]);
-  const [format, setFormat] = useState<'a4' | 'receipt'>('a4');
+  const [format, setFormatState] = useState<BillFormat>(DEFAULT_BILL_FORMAT);
+  // The desk's printer doesn't change: remember the roll width on this device.
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('savera_bill_format');
+      if (isBillFormat(saved)) setFormatState(saved);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const setFormat = (f: BillFormat) => {
+    setFormatState(f);
+    try {
+      localStorage.setItem('savera_bill_format', f);
+    } catch {
+      /* storage unavailable */
+    }
+  };
   const [billTo, setBillTo] = useState('');
   const [showPending, setShowPending] = useState(true);
   const [showAccount, setShowAccount] = useState(true);
@@ -159,12 +177,12 @@ export default function PrintBillModal({ booking, onClose }: { booking: CRMBooki
             )}
 
             <fieldset className="space-y-1.5">
-              <legend className="font-bold mb-1">Format</legend>
+              <legend className="font-bold mb-1">Receipt printer paper</legend>
               <div className="grid grid-cols-2 gap-2">
                 {(
                   [
-                    ['a4', 'A4 invoice'],
-                    ['receipt', '80 mm receipt'],
+                    ['receipt58', '58 mm roll'],
+                    ['receipt80', '80 mm roll'],
                   ] as const
                 ).map(([v, label]) => (
                   <button
@@ -201,7 +219,7 @@ export default function PrintBillModal({ booking, onClose }: { booking: CRMBooki
 
           <div className="bg-sand-100 p-3 min-h-[360px]">
             {html ? (
-              <iframe title="Bill preview" srcDoc={html} className={`mx-auto h-full min-h-[520px] bg-white shadow ${format === 'receipt' ? 'w-[320px]' : 'w-full'}`} />
+              <iframe title="Bill preview" srcDoc={html} className="mx-auto block h-full min-h-[520px] w-[360px] max-w-full rounded-lg" />
             ) : (
               <div className="h-full min-h-[360px] rounded-xl bg-white animate-pulse" aria-hidden />
             )}
@@ -209,7 +227,7 @@ export default function PrintBillModal({ booking, onClose }: { booking: CRMBooki
         </div>
 
         <div className="border-t border-sand-200 px-5 py-3 flex items-center justify-end gap-2">
-          <span className="mr-auto text-[11px] text-forest-600">Choose “Save as PDF” in the print dialog for a PDF.</span>
+          <span className="mr-auto text-[11px] text-forest-600">Prints only as much paper as the bill needs. For a PDF, choose “Save as PDF”.</span>
           <button type="button" onClick={onClose} className="px-4 py-2.5 rounded-xl border border-sand-300 font-bold text-xs">
             Close
           </button>

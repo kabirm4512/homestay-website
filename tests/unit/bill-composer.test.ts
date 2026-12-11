@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { apportion, BILL_SECTIONS, composeBill, renderBillHtml, stayBillSections } from '@/lib/bill-composer';
+import { receiptLineTitle } from '@/lib/bill-render';
 import { splitGuestBills } from '@/lib/guest-bills';
 import { recalculateFolioTotals } from '@/lib/folio';
 import { DEFAULT_GST_CONFIG, GstConfig } from '@/lib/gst';
@@ -118,7 +119,7 @@ describe('bill composer', () => {
     expect(bill.total).toBeCloseTo(a.netPayable + b.netPayable, 2);
     expect(bill.paid).toBe(1000);
     expect(bill.stays.map((s) => s.roomNumber)).toEqual([101, 102]);
-    const html = renderBillHtml(bill, { format: 'a4', header: { name: 'Test Stay', address: 'Somewhere', phone: '+91 00000 00000' }, title: 'Bill' });
+    const html = renderBillHtml(bill, { format: 'receipt80', header: { name: 'Test Stay', address: 'Somewhere', phone: '+91 00000 00000' }, title: 'Bill' });
     expect(html).toContain('Room 102');
     expect(html).toContain('Test Stay');
   });
@@ -128,13 +129,29 @@ describe('bill composer', () => {
     expect(bill).toMatchObject({ total: 9000, paid: 2000, balance: 7000 });
   });
 
-  it('renders a receipt with pending items listed separately and the whole-stay box for a partial bill', () => {
+  it('renders roll receipts at the printable width with readable text, pending items apart and the whole-stay box', () => {
     const f = folio(charges(), [pay(5000)], 0, DEFAULT_GST_CONFIG);
     const bill = composeBill([{ booking: booking(), folio: f }], ['food'], DEFAULT_GST_CONFIG);
-    const html = renderBillHtml(bill, { format: 'receipt', header: { name: 'X', address: '', phone: '' }, title: 'Food bill', showAccount: true });
-    expect(html).toContain('size:80mm');
-    expect(html).toContain('Awaiting confirmation (not billed)');
-    expect(html).toContain('Whole stay');
-    expect(html).not.toContain('NJP drop');
+    for (const [format, mm, pad] of [
+      ['receipt58', 58, 5],
+      ['receipt80', 80, 4],
+    ] as const) {
+      const html = renderBillHtml(bill, { format, header: { name: 'X', address: '', phone: '' }, title: 'Food bill', showAccount: true });
+      expect(html).toContain(`data-receipt-mm="${mm}"`);
+      expect(html).toContain(`width:${mm}mm;padding:2mm ${pad}mm`);
+      expect(html).toContain(';margin:0}'); // no browser header / footer
+      const base = Number(/font:500 (\d+)px/.exec(html)?.[1]);
+      expect(base).toBeGreaterThanOrEqual(12);
+      expect(html).toContain('Awaiting confirmation – not billed');
+      expect(html).toContain('Whole stay');
+      expect(html).toContain('₹455');
+      expect(html).not.toContain('NJP drop');
+    }
+  });
+
+
+  it('keeps desk-only notes off receipts', () => {
+    expect(receiptLineTitle('Stay Tariff: Room 102 - Cosmic Mountain Balcony (3 nights @ ₹3,600/n) (Manual Rate Override)')).toBe('Room 102 - Cosmic Mountain Balcony (3 nights @ ₹3,600/n)');
+    expect(receiptLineTitle('Dinner: 2× Veg Thali')).toBe('Dinner: 2× Veg Thali');
   });
 });

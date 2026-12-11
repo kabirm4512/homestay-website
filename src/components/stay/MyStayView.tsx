@@ -1,12 +1,14 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { BellRing, Car, Clock, Gift, Printer, UtensilsCrossed } from 'lucide-react';
 import Sheet from './Sheet';
 import StatusChip from './StatusChip';
 import { useLang, useT } from './I18n';
 import { formatClock, formatDateTime, inr } from '@/lib/stay/format';
 import { printHtml } from '@/lib/print-html';
+import { BillFormat, BillHeader, DEFAULT_BILL_FORMAT, isBillFormat, renderBillHtml } from '@/lib/bill-render';
+import type { ComposedBill } from '@/lib/bill-composer';
 import type { ChipTone } from '@/lib/stay/status';
 
 export interface TimelineView {
@@ -47,19 +49,39 @@ export default function MyStayView({
   timeline,
   bills,
   totalDue,
-  printPages,
+  printBills,
+  billHeader,
 }: {
   initialView: 'orders' | 'bill';
   timeline: TimelineView[];
   bills: BillView[];
   totalDue: number;
-  /** Ready-to-print pages (rendered on the server from the same folio figures). */
-  printPages: { room: string; services: string; both: string };
+  /** The same folio figures, composed for printing (the desk's bill composer). */
+  printBills: { room: ComposedBill; services: ComposedBill; both: ComposedBill };
+  billHeader: BillHeader;
 }) {
   const t = useT();
   const lang = useLang();
   const [view, setView] = useState(initialView);
   const [printOpen, setPrintOpen] = useState(false);
+  const [paper, setPaper] = useState<BillFormat>(DEFAULT_BILL_FORMAT);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem('savera_bill_format');
+      if (isBillFormat(saved)) setPaper(saved);
+    } catch {
+      /* storage unavailable */
+    }
+  }, []);
+  const choosePaper = (f: BillFormat) => {
+    setPaper(f);
+    try {
+      localStorage.setItem('savera_bill_format', f);
+    } catch {
+      /* storage unavailable */
+    }
+  };
+  const TITLES = { room: 'Room bill', services: 'Services bill', both: 'Bill' } as const;
   const seg = (v: 'orders' | 'bill', label: string) => (
     <button
       type="button"
@@ -172,26 +194,44 @@ export default function MyStayView({
       )}
 
       <Sheet open={printOpen} onClose={() => setPrintOpen(false)} title={t('me.printWhich')} closeLabel={t('common.close')}>
-        <div className="grid gap-2">
-          {(
-            [
-              ['room', t('me.roomBill')],
-              ['services', t('me.servicesBill')],
-              ['both', t('me.printBoth')],
-            ] as const
-          ).map(([k, label]) => (
-            <button
-              key={k}
-              type="button"
-              onClick={() => {
-                setPrintOpen(false);
-                printHtml(printPages[k]);
-              }}
-              className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-sand-300 text-[15px] font-bold text-forest-900"
-            >
-              <Printer className="h-4 w-4" aria-hidden /> {label}
-            </button>
-          ))}
+        <div className="space-y-4">
+          <fieldset className="space-y-1.5">
+            <legend className="text-sm font-bold text-forest-900">{t('me.paper')}</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {(['receipt58', 'receipt80'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  aria-pressed={paper === f}
+                  onClick={() => choosePaper(f)}
+                  className={`min-h-[44px] rounded-xl border text-sm font-bold ${paper === f ? 'border-forest-900 bg-forest-900 text-white' : 'border-sand-300 text-forest-900'}`}
+                >
+                  {f === 'receipt58' ? t('me.paper58') : t('me.paper80')}
+                </button>
+              ))}
+            </div>
+          </fieldset>
+          <div className="grid gap-2">
+            {(
+              [
+                ['room', t('me.roomBill')],
+                ['services', t('me.servicesBill')],
+                ['both', t('me.printBoth')],
+              ] as const
+            ).map(([k, label]) => (
+              <button
+                key={k}
+                type="button"
+                onClick={() => {
+                  setPrintOpen(false);
+                  printHtml(renderBillHtml(printBills[k], { format: paper, header: billHeader, title: TITLES[k], showPending: true }));
+                }}
+                className="flex min-h-[52px] items-center justify-center gap-2 rounded-2xl border border-sand-300 text-[15px] font-bold text-forest-900"
+              >
+                <Printer className="h-4 w-4" aria-hidden /> {label}
+              </button>
+            ))}
+          </div>
         </div>
       </Sheet>
     </div>

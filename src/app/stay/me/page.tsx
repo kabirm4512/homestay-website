@@ -10,7 +10,7 @@ import { folioForGuest } from '@/lib/server/guest-services';
 import { getGstConfig } from '@/lib/server/repos/settings';
 import { dictionaryFor, requestLang } from '@/lib/stay/i18n/dictionaries';
 import { translate } from '@/lib/stay/i18n/t';
-import { composeBill, renderBillHtml, SERVICE_SECTIONS, BILL_SECTIONS } from '@/lib/bill-composer';
+import { composeBill, SERVICE_SECTIONS, BILL_SECTIONS } from '@/lib/bill-composer';
 import { splitGuestBills, GuestBill } from '@/lib/guest-bills';
 import { telHref, waHref } from '@/lib/contact-format';
 
@@ -43,15 +43,14 @@ export default async function MyStayPage({ searchParams }: { searchParams: { vie
     registrationProgress(ctx.relatedIds, b.adultsCount || 1),
   ]);
   const { room, services, totalDue } = splitGuestBills(folio, b, gst);
-  // Print pages come from the same folio figures (the desk's bill composer).
+  // Printed bills come from the same folio figures (the desk's bill composer); printed as receipts.
   const stays = [{ booking: b, folio }];
-  const header = { name: property.name, address: property.address, phone: property.phone };
-  const page = (sections: typeof BILL_SECTIONS, title: string) => renderBillHtml(composeBill(stays, sections, gst), { format: 'a4', header, title, showPending: true });
-  const printPages = {
-    room: page(['room'], 'Room bill'),
-    services: page(SERVICE_SECTIONS, 'Services bill'),
-    both: page(BILL_SECTIONS, 'Bill'),
+  const printBills = {
+    room: composeBill(stays, ['room'], gst),
+    services: composeBill(stays, SERVICE_SECTIONS, gst),
+    both: composeBill(stays, BILL_SECTIONS, gst),
   };
+  const billHeader = { name: property.name, address: property.address, phone: property.phone };
   const departed = ctx.caps.phase === 'departed';
 
   return (
@@ -59,7 +58,7 @@ export default async function MyStayPage({ searchParams }: { searchParams: { vie
       <h1 className="font-serif text-2xl font-bold text-forest-950">{t('me.title')}</h1>
       {departed && <p className="rounded-2xl bg-sand-100 p-3 text-sm text-forest-800">{t('me.readOnly')}</p>}
       <ReservationCard ctx={ctx} t={t} lang={lang} property={property} progress={ctx.caps.onlineCheckIn ? progress : null} />
-      <MyStayView initialView={searchParams.view === 'bill' ? 'bill' : 'orders'} timeline={timeline} bills={[billView(room), billView(services)]} totalDue={totalDue} printPages={printPages} />
+      <MyStayView initialView={searchParams.view === 'bill' ? 'bill' : 'orders'} timeline={timeline} bills={[billView(room), billView(services)]} totalDue={totalDue} printBills={printBills} billHeader={billHeader} />
       <section className="space-y-2" aria-labelledby="me-contact">
         <h2 id="me-contact" className="font-serif text-lg font-bold text-forest-950">
           {t('me.contact')}

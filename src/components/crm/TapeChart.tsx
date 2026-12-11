@@ -875,7 +875,7 @@ export default function TapeChart() {
                       type="button"
                       onClick={() => setPrintFor(selectedBooking)}
                       className="min-h-[44px] px-3 py-2 bg-white hover:bg-sand-50 border border-sand-300 text-[#142820] font-bold text-xs rounded-xl flex items-center gap-1.5"
-                      title="Print a bill: choose room, food, add-ons… A4 or receipt"
+                      title="Print a receipt: choose room, food, add-ons…"
                     >
                       <Printer className="w-4 h-4" /> Print bill
                     </button>
