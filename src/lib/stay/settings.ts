@@ -162,7 +162,6 @@ export const DEFAULT_REQUEST_TYPES: ServiceRequestType[] = [
   { id: 'rq-linen-change', builtin: 'linen_change', label: '', icon: 'bed', group: 'housekeeping', active: true },
   { id: 'rq-extra-blanket', builtin: 'extra_blanket', label: '', icon: 'blanket', group: 'housekeeping', active: true },
   { id: 'rq-extra-pillow', builtin: 'extra_pillow', label: '', icon: 'pillow', group: 'housekeeping', active: true },
-  { id: 'rq-room-heater', builtin: 'room_heater', label: '', icon: 'heater', group: 'housekeeping', active: true },
   { id: 'rq-hot-water', builtin: 'hot_water', label: '', icon: 'droplet', group: 'maintenance', active: true },
   { id: 'rq-electricity', builtin: 'electricity', label: '', icon: 'zap', group: 'maintenance', active: true },
   { id: 'rq-wifi', builtin: 'wifi', label: '', icon: 'wifi', group: 'maintenance', active: true },
@@ -334,7 +333,9 @@ export function sanitizeGuestApp(input: unknown): GuestAppSettings {
           group: oneOf(r.group, REQUEST_GROUPS, 'housekeeping'),
           active: bool(r.active, true),
         };
-      }).filter((r) => r.builtin || r.label)
+      })
+        // A room heater is a paid add-on (₹ per night) in the add-ons catalogue, not a free request.
+        .filter((r) => (r.builtin || r.label) && r.builtin !== 'room_heater')
     : d.requestTypes;
   const k = obj(src.kitchen);
   const kDays = obj(k.days);

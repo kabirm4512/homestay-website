@@ -865,7 +865,7 @@ export default function TapeChart() {
                       type="button"
                       onClick={() => setAddingTo(selectedBooking)}
                       className="min-h-[44px] px-3 py-2 bg-amber-50 hover:bg-amber-100 border border-amber-300 text-[#142820] font-bold text-xs rounded-xl flex items-center gap-1.5"
-                      title="Add food, a transfer, a rental or a celebration to this bill"
+                      title="Add food, a transfer, a rental or an add-on (celebration, room heater…) to this bill"
                     >
                       <Plus className="w-4 h-4" /> Add to bill
                     </button>

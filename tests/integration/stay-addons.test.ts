@@ -137,4 +137,78 @@ run('Guest app: add-ons (integration)', () => {
     expect(row).toMatchObject({ label: 'Cab quote: Tiger Hill', status: 'received' });
     expect(await folioLines(id)).toHaveLength(0);
   });
+
+  it('a room heater is ₹400 for each chosen night of the stay (guest app), pending on the folio', async () => {
+    const checkOut = addCalendarDays(today, 3);
+    const { id, guest } = await guestFor('checked_in', addCalendarDays(today, -1), checkOut);
+    const nights = [addCalendarDays(today, 1), addCalendarDays(today, 2)];
+    const r = await guest.req('/api/stay/addons', { method: 'POST', body: { kind: 'addon_nights', offerId: 'cel_room-heater', nights, price: 1 } });
+    expect(r.status, r.json?.error).toBe(201);
+    expect(r.json.order).toMatchObject({ totalAmount: 800, status: 'pending_manager_approval' });
+    expect(r.json.order.id.startsWith('ord-add-')).toBe(true);
+    const lines = (await folioLines(id)).filter((c: any) => c.sourceReferenceId === r.json.order.id);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ amount: 800, chargeStatus: 'pending', category: 'miscellaneous', title: 'Add-on: Room heater × 2 nights' });
+    // Only nights of this stay that are still ahead
+    for (const bad of [[checkOut], [addCalendarDays(today, -1)], [addCalendarDays(today, 9)]]) {
+      const x = await guest.req('/api/stay/addons', { method: 'POST', body: { kind: 'addon_nights', offerId: 'cel_room-heater', nights: bad } });
+      expect(x.status, JSON.stringify(bad)).toBe(409);
+      expect(x.json.code).toBe('DATE_OUTSIDE_STAY');
+    }
+    // Not a free service request any more
+    const free = await guest.req('/api/stay/requests', { method: 'POST', body: { typeIds: ['rq-room-heater'], when: 'now' } });
+    expect(free.status).not.toBe(201);
+  });
+
+  it('the desk adds the heater for a number of nights (capped at the stay), approved at once', async () => {
+    const id = `bk-it-addon-${uid()}`;
+    await clearRooms(sql, [ROOM.id]);
+    await insertBooking(sql, deskBooking({ id, roomId: ROOM.id, roomNumber: ROOM.roomNumber, checkInDate: addCalendarDays(today, -1), checkOutDate: addCalendarDays(today, 3) }), 'checked_in');
+    const r = await admin.req('/api/orders', { method: 'POST', body: { type: 'special_request', bookingId: id, celebrationId: 'room-heater', quantity: 9 } });
+    expect(r.status, r.json?.error).toBe(201);
+    expect(r.json.order).toMatchObject({ totalAmount: 1600, status: 'accepted_kitchen' });
+    const lines = (await folioLines(id)).filter((c: any) => c.sourceReferenceId === r.json.order.id);
+    expect(lines[0]).toMatchObject({ amount: 1600, title: 'Add-on: Room heater × 4 nights' });
+  });
+
+  it('admins edit the add-ons catalogue; guests see the published, guest-bookable items at the new price', async () => {
+    const before = (await sql`select value from pms.settings where key = 'addon_catalog'`)[0]?.value ?? null;
+    try {
+      const got = await admin.req('/api/addon-catalog');
+      expect(got.status).toBe(200);
+      const items = got.json.items as any[];
+      expect(items.find((a) => a.id === 'room-heater')).toMatchObject({ price: 400, unit: 'per_night' });
+      const next = [
+        ...items.map((a) => (a.id === 'room-heater' ? { ...a, price: 450 } : a)),
+        { title: 'Bonfire evening', kind: 'experience', price: 1500, unit: 'per_item', published: true, guestBookable: false, images: ['https://example.com/x.jpg'] },
+      ];
+      const put = await admin.req('/api/addon-catalog', { method: 'PUT', body: { items: next } });
+      expect(put.status, put.json?.error).toBe(200);
+      const bonfire = put.json.items.find((a: any) => a.title === 'Bonfire evening');
+      expect(bonfire).toMatchObject({ id: 'bonfire-evening', images: [] });
+      const audit = await sql`select 1 from pms.audit_log where entity = 'setting' and entity_id = 'addon_catalog' and at > now() - interval '1 minute'`;
+      expect(audit.length).toBeGreaterThan(0);
+
+      const { id, guest } = await guestFor('checked_in', addCalendarDays(today, -1), addCalendarDays(today, 3));
+      const heater = await guest.req('/api/stay/addons', { method: 'POST', body: { kind: 'addon_nights', offerId: 'cel_room-heater', nights: [addCalendarDays(today, 1)] } });
+      expect(heater.json.order.totalAmount).toBe(450);
+      // Desk-only: the guest cannot book it, the desk can
+      const asGuest = await guest.req('/api/stay/addons', { method: 'POST', body: { kind: 'celebration', offerId: 'cel_bonfire-evening', date: addCalendarDays(today, 1), time: '19:00' } });
+      expect(asGuest.status).toBe(404);
+      const viaOrders = await guest.req('/api/orders', { method: 'POST', body: { type: 'special_request', bookingId: id, celebrationId: 'bonfire-evening' } });
+      expect(viaOrders.status).toBe(400);
+      const desk = await admin.req('/api/orders', { method: 'POST', body: { type: 'special_request', bookingId: id, celebrationId: 'bonfire-evening' } });
+      expect(desk.status, desk.json?.error).toBe(201);
+      expect(desk.json.order.totalAmount).toBe(1500);
+      // Validation: a price is required, kinds and units are fixed
+      const bad = await admin.req('/api/addon-catalog', { method: 'PUT', body: { items: [{ title: 'X', kind: 'nope', price: 1, unit: 'per_item' }] } });
+      expect(bad.status).toBe(400);
+      // Signed out: no catalogue editing
+      const anon = await new Client().req('/api/addon-catalog', { method: 'PUT', body: { items: [] } });
+      expect([401, 403]).toContain(anon.status);
+    } finally {
+      if (before === null) await sql`delete from pms.settings where key = 'addon_catalog'`;
+      else await sql`update pms.settings set value = ${sql.json(before as never)} where key = 'addon_catalog'`;
+    }
+  });
 });

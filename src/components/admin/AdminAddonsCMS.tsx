@@ -36,6 +36,7 @@ import {
   Fuel,
 } from 'lucide-react';
 import InRoomQRHub from '@/components/qr/InRoomQRHub';
+import AddonCatalogEditor from '@/components/admin/AddonCatalogEditor';
 
 export default function AdminAddonsCMS() {
   const {
@@ -55,16 +56,16 @@ export default function AdminAddonsCMS() {
     showToast,
   } = useCRM();
 
-  const [activeTab, setActiveTabState] = useState<'dining' | 'transfers' | 'rentals' | 'qr_cards'>(() => {
+  const [activeTab, setActiveTabState] = useState<'dining' | 'extras' | 'transfers' | 'rentals' | 'qr_cards'>(() => {
     if (typeof window !== 'undefined') {
       try {
         const urlParams = new URLSearchParams(window.location.search);
         const sub = urlParams.get('subtab');
-        if (sub && ['dining', 'transfers', 'rentals', 'qr_cards'].includes(sub)) {
+        if (sub && ['dining', 'extras', 'transfers', 'rentals', 'qr_cards'].includes(sub)) {
           return sub as any;
         }
         const saved = localStorage.getItem('wp_admin_addons_subtab');
-        if (saved && ['dining', 'transfers', 'rentals', 'qr_cards'].includes(saved)) {
+        if (saved && ['dining', 'extras', 'transfers', 'rentals', 'qr_cards'].includes(saved)) {
           return saved as any;
         }
       } catch {}
@@ -72,7 +73,7 @@ export default function AdminAddonsCMS() {
     return 'dining';
   });
 
-  const setActiveTab = (tab: 'dining' | 'transfers' | 'rentals' | 'qr_cards') => {
+  const setActiveTab = (tab: 'dining' | 'extras' | 'transfers' | 'rentals' | 'qr_cards') => {
     setActiveTabState(tab);
     if (typeof window !== 'undefined') {
       try {
@@ -435,7 +436,7 @@ export default function AdminAddonsCMS() {
             Dine-in & Travel Add-ons Manager
           </h2>
           <p className="text-xs text-gray-500">
-            Manage live In-Room Dining F&B menu, point-to-point transfer routes, vehicle tiers, bike rentals, and seasonal calendars.
+            Manage the In-Room Dining menu, add-ons (celebrations, room heater…), transfer routes, vehicle tiers, bike rentals and seasonal calendars.
           </p>
         </div>
 
@@ -451,6 +452,17 @@ export default function AdminAddonsCMS() {
           >
             <Utensils className="w-4 h-4 text-forest-600" />
             <span>Room Dine-in ({menuItems.length})</span>
+          </button>
+          <button
+            onClick={() => setActiveTab('extras')}
+            className={`px-3 py-2 rounded-lg font-semibold transition-colors flex items-center space-x-1.5 ${
+              activeTab === 'extras'
+                ? 'bg-white text-forest-900 shadow-sm'
+                : 'text-gray-600 hover:text-forest-900'
+            }`}
+          >
+            <Sparkles className="w-4 h-4 text-amber-600" />
+            <span>Add-ons</span>
           </button>
           <button
             onClick={() => setActiveTab('transfers')}
@@ -684,6 +696,9 @@ export default function AdminAddonsCMS() {
       {/* ========================================================================= */}
       {/* 2. TRAVEL & TRANSFER ROUTES TAB */}
       {/* ========================================================================= */}
+      {/* ADD-ONS CATALOGUE (celebrations, room heater, experiences…) */}
+      {activeTab === 'extras' && <AddonCatalogEditor />}
+
       {activeTab === 'transfers' && (
         <div className="space-y-4">
           <div className="bg-white p-4 rounded-2xl border border-sand-200 shadow-sm flex items-center justify-between">

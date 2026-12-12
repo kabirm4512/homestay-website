@@ -426,6 +426,22 @@ export default function ManualBookingModal({
     return `${origin}/guest-portal?booking=${bookingParam}&phone=${phoneParam}&name=${nameParam}`;
   }, [cleanPhone, guestFirstName, createdBooking]);
 
+  // The guest Wi-Fi from Website Settings → Guest app → Wi-Fi (never hard-coded here).
+  const [wifiLine, setWifiLine] = useState('');
+  useEffect(() => {
+    let live = true;
+    fetch('/api/stay-admin/wifi', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { networks?: { name: string; password: string }[] } | null) => {
+        const n = j?.networks?.[0];
+        if (live && n?.name) setWifiLine(`📶 *Wi-Fi:* ${n.name}${n.password ? ` (Password: ${n.password})` : ''}\n`);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+
   const welcomeMessage = useMemo(() => {
     const roomNum = activeRoom?.roomNumber || createdBooking?.roomNumber || '';
     const roomName = activeRoom?.name ? (activeRoom.name.split(' - ')[1] || activeRoom.name) : 'Deluxe Room';
@@ -442,15 +458,14 @@ Through your portal, you can:
 • Complete quick digital ID verification & upload
 • View your booking details, stay tariff & meal plan
 • Access your live room bill & download GST Tax Invoice
-• Request special celebrations: Handcrafted Cake (₹1,000), Romantic Candlelight Dinner (₹2,000), or Flower Bed Decor (₹1,000)
+• Book celebrations and extras: cake, candlelight dinner, flower decoration, room heater and more
 • Browse & order from our In-Room Dine-In menu
 
-📶 *High-Speed Wi-Fi:* Savera_Guest_HighSpeed (Password: saverahomestay)
-📞 *Front Desk:* ${siteContact.frontDeskPhone}
+${wifiLine}📞 *Front Desk:* ${siteContact.frontDeskPhone}
 
 Wishing you a serene and memorable Himalayan stay!
 — *Team Savera Homestay*`;
-  }, [guestName, activeRoom, createdBooking, portalLink, siteContact.frontDeskPhone]);
+  }, [guestName, activeRoom, createdBooking, portalLink, siteContact.frontDeskPhone, wifiLine]);
 
   const whatsappShareUrl = useMemo(() => {
     const rawDigits = guestPhone.replace(/[^0-9]/g, '');

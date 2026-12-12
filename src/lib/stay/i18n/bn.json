@@ -375,5 +375,16 @@
   "feedback.google": "Google-এ আপনার অভিজ্ঞতা শেয়ার করুন",
   "me.paper": "রসিদ প্রিন্টারের কাগজ",
   "me.paper58": "58 মিমি রোল",
-  "me.paper80": "80 মিমি রোল"
+  "me.paper80": "80 মিমি রোল",
+  "offers.extras": "রুমের বাড়তি সুবিধা ও আরও",
+  "offers.unit.per_night": "/ রাত",
+  "offers.unit.per_person": "/ জন",
+  "offers.unit.per_day": "/ দিন",
+  "offers.unit.per_hour": "/ ঘণ্টা",
+  "offer.nights": "রাত",
+  "offer.nightsHint": "কোন কোন রাতে চান, বেছে নিন।",
+  "offer.nightOf": "{day}-এর রাত",
+  "offer.nightsCount": "{n} রাত",
+  "offer.noNights": "আপনার থাকার মধ্যে এর জন্য আর কোনো রাত বাকি নেই। আমাদের ফোন করুন, আমরা চেষ্টা করব।",
+  "me.kind.addon": "অ্যাড-অন"
 }

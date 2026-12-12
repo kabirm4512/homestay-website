@@ -2,6 +2,7 @@ import type { CRMBooking, Expense, ExpenseMasterCategory, FolioCharge, GuestFoli
 import { DEFAULT_GST_CONFIG, GstConfig, roundMoney } from './gst';
 import { chargeTax, isLivePayment } from './folio';
 import { addCalendarDays, nightsBetween, todayInIST } from './tariff-calculator';
+import { isAddonOrderId } from './addon-catalog';
 
 /**
  * THE money numbers. Every screen (dashboard, ledger, day close, owner digest) uses this one
@@ -26,7 +27,7 @@ export const STREAM_LABELS: Record<Stream, string> = {
   dine_in: 'Dine-in',
   transport: 'Transfers',
   rentals: 'Rentals',
-  celebrations: 'Celebrations & requests',
+  celebrations: 'Celebrations & add-ons',
   laundry: 'Laundry',
   other: 'Other',
 };
@@ -83,7 +84,7 @@ export function streamOf(c: FolioCharge): Stream {
     case 'laundry':
       return 'laundry';
     default:
-      return (c.sourceReferenceId || '').startsWith('ord-cel-') || /celebration/i.test(c.title) ? 'celebrations' : 'other';
+      return isAddonOrderId(c.sourceReferenceId) || /celebration|^add-on:/i.test(c.title) ? 'celebrations' : 'other';
   }
 }
 

@@ -8,9 +8,10 @@ import { useErrorText, useLang, useT } from './I18n';
 import { stayApi } from '@/lib/stay/api';
 import { formatClock, formatDay, inr } from '@/lib/stay/format';
 import type { DateChoice } from '@/lib/stay/offers';
+import type { AddonUnit } from '@/lib/addon-catalog';
 
 export type FormOffer =
-  | { kind: 'celebration'; id: string; price: number; maxQuantity: number; dates: DateChoice[] }
+  | { kind: 'celebration'; id: string; price: number; maxQuantity: number; dates: DateChoice[]; unit: AddonUnit; nights: string[] }
   | {
       kind: 'ride';
       tier: 'wagonr' | 'sedan' | 'suv';
@@ -59,6 +60,10 @@ export default function OfferForm({
   const [quantity, setQuantity] = useState(1);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
+  // Per-night add-ons (e.g. a room heater): every night left is chosen to start with.
+  const perNight = offer.kind === 'celebration' && offer.unit === 'per_night';
+  const [nights, setNights] = useState<string[]>(() => (offer.kind === 'celebration' && offer.unit === 'per_night' ? offer.nights : []));
+  const toggleNight = (n: string) => setNights((cur) => (cur.includes(n) ? cur.filter((x) => x !== n) : [...cur, n].sort()));
 
   const chosenDate = dates.find((d) => d.date === date) ? date : dates[0]?.date || '';
   const slots = dates.find((d) => d.date === chosenDate)?.slots || [];
@@ -66,14 +71,17 @@ export default function OfferForm({
   const isQuote = offer.kind === 'ride' && routeId === QUOTE;
   const route = offer.kind === 'ride' ? offer.routes.find((r) => r.id === routeId) : undefined;
   const unit = offer.kind === 'celebration' ? offer.price : route ? route.prices[chosenDate] ?? Object.values(route.prices)[0] ?? 0 : 0;
-  const amount = unit * (offer.kind === 'celebration' ? quantity : 1);
-  const ready = Boolean(chosenDate && chosenTime && (!isQuote || destination.trim().length >= 2) && (offer.kind === 'celebration' || isQuote || route));
+  const amount = unit * (perNight ? nights.length : offer.kind === 'celebration' ? quantity : 1);
+  const ready = perNight
+    ? nights.length > 0
+    : Boolean(chosenDate && chosenTime && (!isQuote || destination.trim().length >= 2) && (offer.kind === 'celebration' || isQuote || route));
 
   const submit = async () => {
     if (!ready || busy) return;
     setBusy(true);
-    const body =
-      offer.kind === 'celebration'
+    const body = perNight
+      ? { kind: 'addon_nights', offerId: offer.kind === 'celebration' ? offer.id : '', nights, note: note.trim() || undefined }
+      : offer.kind === 'celebration'
         ? { kind: 'celebration', offerId: offer.id, date: chosenDate, time: chosenTime, quantity, note: note.trim() || undefined }
         : isQuote
         ? { kind: 'ride_quote', tier: offer.tier, date: chosenDate, time: chosenTime, destination: destination.trim(), note: note.trim() || undefined }
@@ -131,7 +139,24 @@ export default function OfferForm({
         </div>
       )}
 
-      {dates.length === 0 ? (
+      {perNight ? (
+        offer.kind === 'celebration' && offer.nights.length === 0 ? (
+          <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">{t('offer.noNights')}</p>
+        ) : (
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-bold text-forest-900">{t('offer.nights')}</legend>
+            <p className="text-sm text-forest-700">{t('offer.nightsHint')}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {offer.kind === 'celebration' &&
+                offer.nights.map((n) => (
+                  <button key={n} type="button" aria-pressed={nights.includes(n)} onClick={() => toggleNight(n)} className={chip(nights.includes(n))}>
+                    {t('offer.nightOf', { day: formatDay(n, lang) })}
+                  </button>
+                ))}
+            </div>
+          </fieldset>
+        )
+      ) : dates.length === 0 ? (
         <p className="rounded-2xl bg-amber-50 p-3 text-sm text-amber-900">{t('offer.noDates')}</p>
       ) : (
         <>
@@ -158,7 +183,7 @@ export default function OfferForm({
         </>
       )}
 
-      {offer.kind === 'celebration' && offer.maxQuantity > 1 && (
+      {offer.kind === 'celebration' && !perNight && offer.maxQuantity > 1 && (
         <div className="flex items-center justify-between">
           <span className="text-sm font-bold text-forest-900">{t('offer.quantity')}</span>
           <div className="flex items-center gap-1 rounded-xl border border-sand-300 bg-white">
@@ -187,6 +212,14 @@ export default function OfferForm({
           <span>{t('offer.for')}</span>
           <span className="font-semibold text-forest-950">{forLabel}</span>
         </div>
+        {perNight && nights.length > 0 && (
+          <div className="flex justify-between text-forest-700">
+            <span>{t('offer.nightsCount', { n: nights.length })}</span>
+            <span className="font-semibold text-forest-950">
+              {inr(unit)} × {nights.length}
+            </span>
+          </div>
+        )}
         {!isQuote && (
           <div className="flex justify-between text-base">
             <span className="font-bold text-forest-900">{t('offer.total')}</span>

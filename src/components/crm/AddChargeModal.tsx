@@ -1,10 +1,10 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { X, UtensilsCrossed, Car, Bike, Sparkles, Plus, Minus, ShieldCheck } from 'lucide-react';
 import { useCRM } from '@/context/CRMContext';
 import type { CRMBooking } from '@/types/crm';
-import { CELEBRATION_OPTIONS } from '@/lib/celebrations';
+import { ADDON_KIND_LABEL, ADDON_UNIT_LABEL, addonLineTitle, CatalogAddon } from '@/lib/addon-catalog';
 import { addCalendarDays, todayInIST } from '@/lib/tariff-calculator';
 import { canAddDeskCharges, deskChargeProblem, DeskItemInput, DeskItemKind } from '@/lib/desk-charges';
 
@@ -22,7 +22,7 @@ const TABS: { kind: DeskItemKind; label: string; icon: React.ElementType }[] = [
   { kind: 'food', label: 'Food', icon: UtensilsCrossed },
   { kind: 'transfer', label: 'Transfer', icon: Car },
   { kind: 'rental', label: 'Rental', icon: Bike },
-  { kind: 'celebration', label: 'Celebration', icon: Sparkles },
+  { kind: 'celebration', label: 'Add-on', icon: Sparkles },
 ];
 
 const TIERS: { id: 'wagonr' | 'sedan' | 'suv'; label: string }[] = [
@@ -35,7 +35,8 @@ const inputCls = 'w-full px-3 py-2 rounded-lg border border-sand-300 bg-white te
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 /**
- * Desk flow: a manager adds food, a transfer, a rental or a celebration to a guest's bill.
+ * Desk flow: a manager adds food, a transfer, a rental or a catalogue add-on (celebrations,
+ * room heater…) to a guest's bill.
  * Prices shown here are estimates from the live catalogue; the server prices the item
  * again and posts the charge under the manager's name. It is a charge, not a payment.
  */
@@ -63,8 +64,30 @@ export default function AddChargeModal({ booking, onClose, foodBill = false }: A
   const availableVehicles = useMemo(() => rentalVehicles.filter((v) => v.isAvailable !== false), [rentalVehicles]);
   const [vehicleId, setVehicleId] = useState('');
   const [returnDate, setReturnDate] = useState(addCalendarDays(firstDay, 1));
-  // celebration
+  // add-on (catalogue: celebrations, room heater…)
   const [celebrationId, setCelebrationId] = useState('');
+  const [addonQty, setAddonQty] = useState(1);
+  const [catalog, setCatalog] = useState<CatalogAddon[] | null>(null);
+  const [catalogError, setCatalogError] = useState('');
+  const nightsLeft = Math.max(1, Math.round((Date.parse(`${booking.checkOutDate}T00:00:00Z`) - Date.parse(`${firstDay}T00:00:00Z`)) / 86_400_000));
+  useEffect(() => {
+    if (kind !== 'celebration' || catalog) return;
+    let live = true;
+    fetch('/api/addon-catalog', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+      .then((j: { items?: CatalogAddon[] }) => live && setCatalog((j.items || []).filter((a) => a.published)))
+      .catch(() => live && setCatalogError('Could not load the add-ons. Close this and try again.'));
+    return () => {
+      live = false;
+    };
+  }, [kind, catalog]);
+  const addon = catalog?.find((a) => a.id === celebrationId);
+  const stayNights = Math.max(1, Math.round((Date.parse(`${booking.checkOutDate}T00:00:00Z`) - Date.parse(`${booking.checkInDate}T00:00:00Z`)) / 86_400_000));
+  const addonMax = addon ? (addon.unit === 'per_night' ? stayNights : addon.maxQuantity) : 1;
+  const pickAddon = (a: CatalogAddon) => {
+    setCelebrationId(a.id);
+    setAddonQty(a.unit === 'per_night' ? Math.min(nightsLeft, stayNights) : 1);
+  };
 
   const route = activeRoutes.find((r) => r.id === routeId);
   const vehicle = availableVehicles.find((v) => v.id === vehicleId);
@@ -91,9 +114,9 @@ export default function AddChargeModal({ booking, onClose, foodBill = false }: A
       return base + (route.modifiers || []).filter((m) => mods.includes(m.name)).reduce((s, m) => s + m.extraCharge, 0);
     }
     if (kind === 'rental' && vehicle) return calculateDynamicRentalRate(vehicle, pickupDate, returnDate).totalRate;
-    if (kind === 'celebration') return CELEBRATION_OPTIONS.find((c) => c.id === celebrationId)?.price || 0;
+    if (kind === 'celebration') return addon ? addon.price * Math.min(addonQty, addonMax) : 0;
     return 0;
-  }, [kind, menuItems, qty, route, pickupDate, tier, mods, vehicle, returnDate, celebrationId, calculateDynamicTransferRate, calculateDynamicRentalRate]);
+  }, [kind, menuItems, qty, route, pickupDate, tier, mods, vehicle, returnDate, addon, addonQty, addonMax, calculateDynamicTransferRate, calculateDynamicRentalRate]);
 
   const problem = !canAddDeskCharges(currentUser?.role)
     ? 'Only a manager or admin can add items to a guest bill.'
@@ -108,7 +131,7 @@ export default function AddChargeModal({ booking, onClose, foodBill = false }: A
       if (!items.length) return 'Choose at least one dish.';
       return foodBill ? { kind, bookingId, items, notes: notes.trim(), manualBill: true } : { kind, bookingId, items, notes: notes.trim() };
     }
-    if (kind === 'celebration') return celebrationId ? { kind, bookingId, celebrationId, notes: notes.trim() } : 'Choose a celebration.';
+    if (kind === 'celebration') return addon ? { kind, bookingId, celebrationId: addon.id, quantity: Math.min(addonQty, addonMax), notes: notes.trim() } : 'Choose an add-on.';
     if (!pickup || pickup.length < 16) return 'Enter the pickup date and time.';
     if (kind === 'transfer') {
       if (!routeId) return 'Choose a route.';
@@ -316,23 +339,49 @@ export default function AddChargeModal({ booking, onClose, foodBill = false }: A
 
               {kind === 'celebration' && (
                 <div className="space-y-2">
-                  {CELEBRATION_OPTIONS.map((c) => (
+                  {catalogError && <p className="text-[11px] text-red-700">{catalogError}</p>}
+                  {!catalog && !catalogError && <p className="text-[11px] text-forest-600">Loading add-ons…</p>}
+                  {catalog && catalog.length === 0 && (
+                    <p className="text-[11px] text-forest-600">No add-ons are published. An admin can add them in Dine-in Menu &amp; Add-ons → Add-ons.</p>
+                  )}
+                  {catalog?.map((a) => (
                     <label
-                      key={c.id}
+                      key={a.id}
                       className={`flex items-center justify-between gap-2 rounded-xl px-3 py-2.5 border cursor-pointer ${
-                        celebrationId === c.id ? 'bg-amber-50 border-amber-400' : 'bg-white border-sand-200'
+                        celebrationId === a.id ? 'bg-amber-50 border-amber-400' : 'bg-white border-sand-200'
                       }`}
                     >
                       <span className="flex items-center gap-2 font-bold text-forest-950">
-                        <input type="radio" name="celebration" checked={celebrationId === c.id} onChange={() => setCelebrationId(c.id)} />
-                        {c.title}
+                        <input type="radio" name="addon" checked={celebrationId === a.id} onChange={() => pickAddon(a)} />
+                        <span>
+                          {a.title}
+                          <span className="block text-[10px] font-semibold uppercase tracking-wide text-forest-500">{ADDON_KIND_LABEL[a.kind]}</span>
+                        </span>
                       </span>
-                      <span className="font-mono text-forest-700">{rupees(c.price)}</span>
+                      <span className="font-mono text-forest-700 whitespace-nowrap">
+                        {rupees(a.price)}
+                        {a.unit !== 'per_item' ? <span className="text-[10px]"> {ADDON_UNIT_LABEL[a.unit]}</span> : null}
+                      </span>
                     </label>
                   ))}
+                  {addon && addonMax > 1 && (
+                    <div className="flex items-center justify-between rounded-xl bg-white border border-sand-200 px-3 py-2">
+                      <span className="font-semibold text-forest-700">{addon.unit === 'per_night' ? 'Nights' : 'Quantity'}</span>
+                      <div className="flex items-center gap-1">
+                        <button type="button" aria-label="Fewer" onClick={() => setAddonQty((q) => Math.max(1, q - 1))} className="h-9 w-9 rounded-lg border border-sand-300 flex items-center justify-center">
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-8 text-center font-bold" aria-live="polite">{Math.min(addonQty, addonMax)}</span>
+                        <button type="button" aria-label="More" onClick={() => setAddonQty((q) => Math.min(addonMax, q + 1))} className="h-9 w-9 rounded-lg border border-sand-300 flex items-center justify-center">
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {addon && <p className="text-[11px] text-forest-600">Bill line: {addonLineTitle(addon, Math.min(addonQty, addonMax))}</p>}
                   <label className="flex flex-col gap-1 font-semibold text-forest-700">
                     Details (optional)
-                    <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} placeholder="e.g. anniversary, name on the cake" className={inputCls} />
+                    <input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={300} placeholder={addon?.unit === 'per_night' ? 'e.g. which nights' : 'e.g. anniversary, name on the cake'} className={inputCls} />
                   </label>
                 </div>
               )}

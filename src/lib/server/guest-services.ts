@@ -21,11 +21,12 @@ import { listRecords, upsertRecord, getRecord } from './repos/records';
 import { upsertCrmBooking, getCrmBooking } from './repos/bookings';
 import { getGstConfig, getTariffData } from './repos/settings';
 import { ensureFolioTx, findFolioByBookingId, postChargeLocked, withFolioLock } from './folio-store';
-import { findCelebration } from '@/lib/celebrations';
 import { rentalRate, transferRate, VehicleTier } from '@/lib/transport-pricing';
 import { roundMoney } from '@/lib/gst';
-import { todayInIST } from '@/lib/tariff-calculator';
+import { nightsBetween, todayInIST } from '@/lib/tariff-calculator';
 import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
+import { addonLineTitle, addonOrderPrefix } from '@/lib/addon-catalog';
+import { findAddon } from './catalog';
 import type { StaffContext } from './auth/staff-session';
 
 /**
@@ -211,11 +212,16 @@ export async function placeFoodOrder(input: {
   return { order, folio: updatedFolio, activity };
 }
 
-export async function placeCelebration(input: {
+/**
+ * A catalogue add-on (celebration, room heater, experience…) for a guest, from the guest app or
+ * the desk. Priced from the catalogue on the server; quantity is units (per-night items: nights).
+ * Guests' requests wait for a manager's approval; the desk's are approved as they are added.
+ */
+export async function placeAddon(input: {
   booking: CRMBooking;
-  celebrationId: string;
+  addonId: string;
   notes?: string;
-  /** How many (e.g. two cakes); 1 when omitted. Each is charged at the catalogue price. */
+  /** Units: items, people, days, hours, or nights for a per-night add-on. 1 when omitted. */
   quantity?: number;
   actor: string;
   ip?: string;
@@ -223,17 +229,22 @@ export async function placeCelebration(input: {
 }): Promise<{ order: FoodOrder; folio: GuestFolio; activity?: ManagerActivityLog }> {
   const { staff } = input;
   requireCanOrder(input.booking, staff, true);
-  const option = findCelebration(input.celebrationId);
-  if (!option) throw new HttpError(400, 'Unknown celebration option.');
-  const quantity = Math.max(1, Math.min(5, Math.floor(input.quantity || 1)));
-  const amount = option.price * quantity;
-  const titled = quantity > 1 ? `${option.title} × ${quantity}` : option.title;
+  const item = await findAddon(input.addonId);
+  if (!item || !item.published) throw new HttpError(400, 'This add-on is not offered right now.', 'OFFER_UNAVAILABLE');
+  if (!staff && !item.guestBookable) throw new HttpError(400, 'This add-on is not offered right now.', 'OFFER_UNAVAILABLE');
+  const stayNights = nightsBetween(input.booking.checkInDate, input.booking.checkOutDate) || input.booking.totalNights || 1;
+  const max = item.unit === 'per_night' ? Math.max(1, stayNights) : item.maxQuantity;
+  const quantity = Math.max(1, Math.min(max, Math.floor(input.quantity || 1)));
+  const amount = item.price * quantity;
+  const titled = addonLineTitle(item, quantity);
+  const isCelebration = item.kind === 'celebration';
   const folioId = await folioIdFor(input.booking, input.actor);
-  const n = await nextCounter(getSql(), 'celebration', 1001);
+  const n = await nextCounter(getSql(), isCelebration ? 'celebration' : 'addon', 1001);
   const now = new Date().toISOString();
+  const icon = isCelebration ? '🎉' : '✨';
   const order: FoodOrder = {
-    id: `ord-cel-${crypto.randomUUID()}`,
-    orderNumber: `CEL-${n}`,
+    id: `${addonOrderPrefix(item.kind)}${crypto.randomUUID()}`,
+    orderNumber: `${isCelebration ? 'CEL' : 'ADD'}-${n}`,
     roomId: input.booking.roomId,
     roomNumber: input.booking.roomNumber,
     roomName: input.booking.roomName,
@@ -241,13 +252,13 @@ export async function placeCelebration(input: {
     folioId,
     guestName: input.booking.guest?.fullName || 'Guest',
     status: staff ? 'accepted_kitchen' : 'pending_manager_approval',
-    specialInstructions: `🎉 Special Celebration: ${titled}${input.notes ? ` — ${input.notes.slice(0, 300)}` : ''}`,
+    specialInstructions: `${icon} ${isCelebration ? 'Special Celebration' : 'Add-on'}: ${titled}${input.notes ? ` — ${input.notes.slice(0, 300)}` : ''}`,
     subtotal: amount,
     deliveryCharge: 0,
     totalAmount: amount,
     chargePostedToFolio: true,
     whatsappNotificationSent: false,
-    items: [{ id: `oi-${crypto.randomUUID()}`, menuItemId: option.id, itemName: `🎉 ${option.title}`, unitPrice: option.price, quantity, lineTotal: amount }],
+    items: [{ id: `oi-${crypto.randomUUID()}`, menuItemId: item.id, itemName: `${icon} ${item.title}`, unitPrice: item.price, quantity, lineTotal: amount }],
     createdAt: now,
     ...(staff
       ? { approvedByManagerId: staff.id, approvedByManagerName: staff.fullName, approvedAt: now, placedByStaffId: staff.id, placedByStaffName: staff.fullName }
@@ -259,7 +270,7 @@ export async function placeCelebration(input: {
     {
       category: 'miscellaneous',
       ...lineStamp(staff),
-      title: `Celebration Add-on: ${titled}`,
+      title: `${isCelebration ? 'Celebration Add-on' : 'Add-on'}: ${titled}`,
       amount,
       sourceReferenceType: 'food_order',
       sourceReferenceId: order.id,
@@ -271,12 +282,12 @@ export async function placeCelebration(input: {
     type: 'special_request',
     roomNumber: order.roomNumber,
     guestName: order.guestName,
-    orderDetails: `🎉 ${titled}${input.notes ? ` — ${input.notes.slice(0, 200)}` : ''}${addedBy(staff)}`,
+    orderDetails: `${icon} ${titled}${input.notes ? ` — ${input.notes.slice(0, 200)}` : ''}${addedBy(staff)}`,
     totalAmount: amount,
     chargePosted: Boolean(staff),
   });
   await audit({ actor: input.actor, action: 'create', entity: 'foodOrders', entityId: order.id, after: order, ip: input.ip });
-  const activity = await logDeskCharge(staff, input.booking, amount, `Added celebration ${titled} (#${order.orderNumber}) to the bill.`, input.actor);
+  const activity = await logDeskCharge(staff, input.booking, amount, `Added ${isCelebration ? 'celebration' : 'add-on'} ${titled} (#${order.orderNumber}) to the bill.`, input.actor);
   return { order, folio: updatedFolio, activity };
 }
 

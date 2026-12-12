@@ -3,11 +3,12 @@ import type { FoodOrder, TransportRequest } from '@/types/crm';
 import type { ServiceRequestType } from '@/lib/stay/settings';
 import { orderChip, REQUEST_TONES, rideChip, type ChipTone } from '@/lib/stay/status';
 import { guestRequestView, listRequestsForBooking } from './requests';
+import { isAddonOrderId, isRoomExtraOrderId } from '@/lib/addon-catalog';
 
 /** My Stay → Orders: food, celebrations, cabs and service requests in one list, newest first. */
 export interface TimelineItem {
   id: string;
-  kind: 'food' | 'celebration' | 'ride' | 'request';
+  kind: 'food' | 'celebration' | 'addon' | 'ride' | 'request';
   title: string;
   /** When it was placed (ISO). */
   at: string;
@@ -32,13 +33,13 @@ export async function loadTimeline(bookingIds: string[], types: ServiceRequestTy
   for (const r of records) {
     if (r.collection === 'foodOrders') {
       const o = r.data as FoodOrder;
-      const celebration = o.id.startsWith('ord-cel-');
+      const celebration = isAddonOrderId(o.id);
       const chip = orderChip(o.status, celebration);
       items.push({
         id: o.id,
-        kind: celebration ? 'celebration' : 'food',
+        kind: celebration ? (isRoomExtraOrderId(o.id) ? 'addon' : 'celebration') : 'food',
         title: celebration
-          ? (o.items[0]?.itemName || 'Celebration').replace(/^🎉\s*/, '') + ((o.items[0]?.quantity || 1) > 1 ? ` × ${o.items[0].quantity}` : '')
+          ? (o.items[0]?.itemName || 'Celebration').replace(/^(🎉|✨)\s*/, '') + ((o.items[0]?.quantity || 1) > 1 ? ` × ${o.items[0].quantity}` : '')
           : o.items.map((i) => `${i.quantity}× ${i.itemName}`).join(', '),
         at: o.createdAt,
         amount: o.totalAmount,

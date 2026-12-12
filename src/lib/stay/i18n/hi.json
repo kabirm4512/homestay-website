@@ -375,5 +375,16 @@
   "feedback.google": "Google पर अपना अनुभव साझा करें",
   "me.paper": "रसीद प्रिंटर का कागज़",
   "me.paper58": "58 मिमी रोल",
-  "me.paper80": "80 मिमी रोल"
+  "me.paper80": "80 मिमी रोल",
+  "offers.extras": "रूम की अतिरिक्त सुविधाएँ और अधिक",
+  "offers.unit.per_night": "/ रात",
+  "offers.unit.per_person": "/ व्यक्ति",
+  "offers.unit.per_day": "/ दिन",
+  "offers.unit.per_hour": "/ घंटा",
+  "offer.nights": "रातें",
+  "offer.nightsHint": "जिन रातों के लिए चाहिए, उन्हें चुनें।",
+  "offer.nightOf": "{day} की रात",
+  "offer.nightsCount": "{n} रात",
+  "offer.noNights": "आपके ठहराव में इसके लिए कोई रात बाकी नहीं है। कृपया हमें फ़ोन करें, हम मदद की कोशिश करेंगे।",
+  "me.kind.addon": "ऐड-ऑन"
 }

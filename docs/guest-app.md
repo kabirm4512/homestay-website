@@ -7,7 +7,7 @@ Guests can:
 - see their booking;
 - do online check-in;
 - order food to the room bill;
-- book celebrations and cabs;
+- book celebrations, room extras (like a room heater for chosen nights) and cabs;
 - send housekeeping and maintenance requests;
 - explore nearby places;
 - see their bill and print it;
@@ -65,7 +65,7 @@ The old ways in still work: the room QR code and the guest sign-in page both now
 
 ## 4. Everyday work for staff
 
-### Food, celebrations and cabs
+### Food, add-ons and cabs
 These arrive exactly like orders from the old guest portal:
 
 - They appear in **Orders & Concierge** and on the room bill as *awaiting confirmation*.
@@ -120,12 +120,19 @@ Guests can print the same bills from **My Stay → Bill**.
 - **Wi-Fi** (admins only): networks and passwords. Guests see them from arrival day.
 - **Feedback**: recent ratings and comments.
 
-**Dine-in Menu & Add-ons → Guest app: celebrations and cabs** controls how these add-ons appear in the app:
+**Dine-in Menu & Add-ons → Add-ons** is the catalogue of paid extras: celebrations, room extras (the room heater at ₹400 per night), experiences and anything else. For each one:
 
+- name, type, price and how it is charged (per item, night, person, day or hour);
 - images, description and terms;
 - a crossed-out original price (display only: the guest pays the catalogue price);
-- time slots and lead time;
-- most per booking;
+- time slots (not for per-night items), notice needed and most per booking;
+- **Published** (offered at all) and **Guests can book it** (off = desk only).
+
+Guests pick the nights for a per-night item; a manager approves it like a food order. The desk adds any published add-on from **Add to bill → Add-on** (for per-night items, enter the nights). The server always charges the catalogue price.
+
+**Dine-in Menu & Add-ons → Guest app: cabs** controls how cabs appear in the app:
+
+- images, description, terms, time slots and lead time;
 - published, and the order they appear in;
 - which day each transfer route can be booked for (pickups on arrival day, drops on departure day).
 

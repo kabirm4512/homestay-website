@@ -4,7 +4,7 @@ import { rateLimit } from '@/lib/server/rate-limit';
 import { requireCap, requireStay, stayActor } from '@/lib/server/stay/context';
 import { loadOfferCatalog } from '@/lib/server/stay/offers';
 import { createServiceRequests } from '@/lib/server/stay/requests';
-import { placeCelebration, requestTransport } from '@/lib/server/guest-services';
+import { placeAddon, requestTransport } from '@/lib/server/guest-services';
 import { CAB_QUOTE_REQUEST } from '@/lib/stay/settings';
 import { slotProblem, VEHICLE_TIERS } from '@/lib/stay/offers';
 import { formatDay } from '@/lib/stay/format';
@@ -16,7 +16,9 @@ const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 const note = z.string().trim().max(300).optional();
 
 const Body = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('celebration'), offerId: z.string().min(1).max(100), date, time, quantity: z.number().int().min(1).max(5).default(1), note }),
+  z.object({ kind: z.literal('celebration'), offerId: z.string().min(1).max(100), date, time, quantity: z.number().int().min(1).max(20).default(1), note }),
+  /** A per-night add-on (e.g. a room heater): the nights of the stay it is wanted for. */
+  z.object({ kind: z.literal('addon_nights'), offerId: z.string().min(1).max(100), nights: z.array(date).min(1).max(60), note }),
   z.object({ kind: z.literal('ride'), tier: z.enum(VEHICLE_TIERS), routeId: z.string().min(1).max(100), date, time, note }),
   z.object({ kind: z.literal('ride_quote'), tier: z.enum(VEHICLE_TIERS), date, time, destination: z.string().trim().min(2).max(120), note }),
 ]);
@@ -28,7 +30,8 @@ const SLOT_MESSAGES = {
 } as const;
 
 /**
- * Guest: book a celebration or a cab, or ask for a cab quote. The server checks the stage of
+ * Guest: book a catalogue add-on (a celebration, or a room extra for chosen nights) or a cab,
+ * or ask for a cab quote. The server checks the stage of
  * the stay, the date (within the stay), the time slot and the lead time, then places the
  * request through the existing guest-services functions, which price it from the live
  * catalogue and put it on the bill as a line awaiting staff confirmation. A quote for another
@@ -42,21 +45,39 @@ export const POST = handler('stay.addons', async (request: Request) => {
   const ip = clientIp(request);
   const b = ctx.booking;
   const catalog = await loadOfferCatalog(ctx);
-  const when = `${formatDay(body.date, 'en')} at ${body.time}`;
+  if (body.kind === 'addon_nights') {
+    requireCap(ctx, 'celebrations');
+    const offer = catalog.celebrations.find((c) => c.id === body.offerId && c.unit === 'per_night');
+    if (!offer) throw new HttpError(404, 'This is not available right now.', 'OFFER_UNAVAILABLE');
+    const nights = Array.from(new Set(body.nights)).sort();
+    if (nights.some((n) => !offer.nights.includes(n))) throw new HttpError(409, SLOT_MESSAGES.DATE_OUTSIDE_STAY, 'DATE_OUTSIDE_STAY');
+    const { order } = await placeAddon({
+      booking: b,
+      addonId: offer.celebrationId,
+      quantity: nights.length,
+      notes: `Nights of ${nights.map((n) => formatDay(n, 'en')).join(', ')}${body.note ? `. ${body.note}` : ''}`,
+      actor,
+      ip,
+    });
+    return ok({ kind: 'celebration', order: { id: order.id, orderNumber: order.orderNumber, totalAmount: order.totalAmount, status: order.status } }, { status: 201 });
+  }
+
+  const slot = body;
+  const when = `${formatDay(slot.date, 'en')} at ${slot.time}`;
   const check = (rule: Parameters<typeof slotProblem>[0]['rule'], leadHours: number, slots: string[]) => {
-    const problem = slotProblem({ rule, checkIn: b.checkInDate, checkOut: b.checkOutDate, today: ctx.today, now: Date.now(), leadHours, slots, date: body.date, time: body.time });
+    const problem = slotProblem({ rule, checkIn: b.checkInDate, checkOut: b.checkOutDate, today: ctx.today, now: Date.now(), leadHours, slots, date: slot.date, time: slot.time });
     if (problem) throw new HttpError(409, SLOT_MESSAGES[problem], problem);
   };
 
   if (body.kind === 'celebration') {
     requireCap(ctx, 'celebrations');
-    const offer = catalog.celebrations.find((c) => c.id === body.offerId);
+    const offer = catalog.celebrations.find((c) => c.id === body.offerId && c.unit !== 'per_night');
     if (!offer) throw new HttpError(404, 'This is not available right now.', 'OFFER_UNAVAILABLE');
     check('nights', offer.leadHours, offer.timeSlots);
     const quantity = Math.min(body.quantity ?? 1, offer.maxQuantity);
-    const { order } = await placeCelebration({
+    const { order } = await placeAddon({
       booking: b,
-      celebrationId: offer.celebrationId,
+      addonId: offer.celebrationId,
       quantity,
       notes: `For ${when}${body.note ? `. ${body.note}` : ''}`,
       actor,

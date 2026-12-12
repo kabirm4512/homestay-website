@@ -1,6 +1,6 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { Car, ChevronLeft, Gift } from 'lucide-react';
+import { Car, ChevronLeft, Gift, Sparkles } from 'lucide-react';
 import OfferForm, { FormOffer } from '@/components/stay/OfferForm';
 import RichText from '@/components/stay/RichText';
 import { getStayContextForPage } from '@/lib/server/stay/context';
@@ -42,11 +42,11 @@ export default async function OfferPage({ params, searchParams }: { params: { id
   const title = celebration ? celebration.title : ride!.label || t(`offers.ride.${ride!.tier}`);
   const description = celebration ? celebration.description : ride!.description;
   const terms = celebration ? celebration.terms : ride!.terms;
-  const Icon = celebration ? Gift : Car;
+  const Icon = celebration ? (celebration.kind === 'celebration' ? Gift : Sparkles) : Car;
   const formOffer: FormOffer = celebration
-    ? { kind: 'celebration', id: celebration.id, price: celebration.price, maxQuantity: celebration.maxQuantity, dates: [] }
+    ? { kind: 'celebration', id: celebration.id, price: celebration.price, maxQuantity: celebration.maxQuantity, dates: [], unit: celebration.unit, nights: celebration.nights }
     : { kind: 'ride', tier: ride!.tier, routes: ride!.routes.map((r) => ({ id: r.id, title: r.title, prices: r.prices, dates: r.dates })), quoteDates: ride!.quoteDates };
-  if (celebration && formOffer.kind === 'celebration') {
+  if (celebration && formOffer.kind === 'celebration' && celebration.unit !== 'per_night') {
     formOffer.dates = bookableDates({
       rule: 'nights',
       checkIn: b.checkInDate,
@@ -80,6 +80,7 @@ export default async function OfferPage({ params, searchParams }: { params: { id
           {celebration && (
             <p className="mt-1 text-lg">
               <span className="font-bold text-forest-900">{inr(celebration.price)}</span>
+              {celebration.unit !== 'per_item' ? <span className="text-sm text-forest-700"> {t(`offers.unit.${celebration.unit}`)}</span> : null}
               {celebration.originalPrice ? <span className="ml-2 text-sm text-gray-500 line-through">{inr(celebration.originalPrice)}</span> : null}
               {catalog.gst.celebration > 0 ? <span className="ml-1 text-xs text-forest-600">{t('offer.plusGst')}</span> : null}
             </p>

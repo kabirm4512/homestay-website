@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { PhysicalRoom } from '@/types/crm';
 import { useCRM } from '@/context/CRMContext';
+import { wifiQrPayload } from '@/lib/wifi-qr';
 
 interface InRoomQRHubProps {
   initialRoomNumber?: number;
@@ -61,9 +62,59 @@ export default function InRoomQRHub({
   const [customDomain, setCustomDomain] = useState<string>('');
 
   // Estate Wi-Fi configuration (decoded from official QR)
-  const [wifiSsid, setWifiSsid] = useState<string>('Airtel_nabi_8882');
-  const [wifiPassword, setWifiPassword] = useState<string>('air69080');
+  // From the guest Wi-Fi settings (Website Settings → Guest app → Wi-Fi): never hard-coded.
+  const { currentUser, showToast } = useCRM();
+  const isAdmin = currentUser?.role === 'admin';
+  const [wifiSsid, setWifiSsid] = useState<string>('');
+  const [wifiPassword, setWifiPassword] = useState<string>('');
   const [wifiSecurity, setWifiSecurity] = useState<string>('WPA');
+  const [wifiState, setWifiState] = useState<'loading' | 'ready' | 'missing' | 'failed'>('loading');
+  const [wifiSaving, setWifiSaving] = useState(false);
+  const [savedWifi, setSavedWifi] = useState<{ name: string; password: string }>({ name: '', password: '' });
+  const [otherNetworks, setOtherNetworks] = useState<{ id: string; name: string; password: string; note: string }[]>([]);
+  useEffect(() => {
+    let alive = true;
+    fetch('/api/stay-admin/wifi', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((j) => {
+        if (!alive) return;
+        if (!j?.success) return setWifiState('failed');
+        const [first, ...rest] = j.networks || [];
+        setOtherNetworks(rest);
+        if (!first) return setWifiState('missing');
+        setWifiSsid(first.name);
+        setWifiPassword(first.password);
+        setWifiSecurity(first.password ? 'WPA' : 'nopass');
+        setSavedWifi({ name: first.name, password: first.password });
+        setWifiState('ready');
+      })
+      .catch(() => alive && setWifiState('failed'));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const saveWifi = async () => {
+    if (!wifiSsid.trim()) return;
+    setWifiSaving(true);
+    try {
+      const res = await fetch('/api/stay-admin/settings?section=wifi', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ value: { networks: [{ id: 'wifi-main', name: wifiSsid.trim(), password: wifiSecurity === 'nopass' ? '' : wifiPassword, note: '' }, ...otherNetworks] } }),
+      });
+      const j = await res.json().catch(() => null);
+      if (!res.ok || !j?.success) throw new Error(j?.error || 'Could not save the Wi-Fi.');
+      setSavedWifi({ name: wifiSsid.trim(), password: wifiPassword });
+      setWifiState('ready');
+      showToast('Wi-Fi saved. The QR cards and the guest app now use it.');
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not save the Wi-Fi.', 'error');
+    } finally {
+      setWifiSaving(false);
+    }
+  };
+  const wifiDirty = wifiSsid.trim() !== savedWifi.name || wifiPassword !== savedWifi.password;
   const [wifiQrDataUrl, setWifiQrDataUrl] = useState<string>('');
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState<boolean>(false);
@@ -131,7 +182,11 @@ export default function InRoomQRHub({
   // Generate Wi-Fi QR Code data URL whenever SSID/password changes
   useEffect(() => {
     let isMounted = true;
-    const wifiPayload = `WIFI:S:${wifiSsid};T:${wifiSecurity};P:${wifiPassword};H:false;;`;
+    if (!wifiSsid) {
+      setWifiQrDataUrl('');
+      return;
+    }
+    const wifiPayload = wifiQrPayload(wifiSsid, wifiPassword, wifiSecurity as 'WPA' | 'WEP' | 'nopass');
 
     QRCode.toDataURL(wifiPayload, {
       width: 600,
@@ -230,7 +285,7 @@ export default function InRoomQRHub({
     // GENERATE BOTH QR CODES
     // -------------------------------------------------------------
     // 1. Wi-Fi QR Code
-    const wifiPayload = `WIFI:S:${wifiSsid};T:${wifiSecurity};P:${wifiPassword};H:false;;`;
+    const wifiPayload = wifiQrPayload(wifiSsid, wifiPassword, wifiSecurity as 'WPA' | 'WEP' | 'nopass');
     const wifiQrData = await QRCode.toDataURL(wifiPayload, {
       width: 400,
       margin: 2,
@@ -1199,7 +1254,7 @@ export default function InRoomQRHub({
               </p>
             </div>
 
-            {!guestMode && (
+            {!guestMode && isAdmin && (
               <div className="flex items-center gap-2 self-start sm:self-auto">
                 <button
                   onClick={() => setShowWifiEditor(!showWifiEditor)}
@@ -1211,25 +1266,38 @@ export default function InRoomQRHub({
             )}
           </div>
 
-          {/* Wi-Fi Configuration Drawer (Admin/Staff only) */}
-          {!guestMode && showWifiEditor && (
+          {wifiState === 'missing' && (
+            <p className="rounded-2xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+              No guest Wi-Fi is saved yet. {isAdmin ? 'Use Configure Network to add it.' : 'Ask an admin to add it.'}
+            </p>
+          )}
+          {wifiState === 'failed' && <p className="rounded-2xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">Could not load the Wi-Fi details. Refresh to try again.</p>}
+
+          {/* Wi-Fi Configuration Drawer (admins) */}
+          {!guestMode && isAdmin && showWifiEditor && (
             <div className="bg-white rounded-3xl p-5 border border-sand-300 shadow-sm space-y-4 animate-in fade-in duration-150">
               <div className="flex items-center justify-between border-b border-sand-200 pb-3">
                 <span className="font-bold text-xs text-forest-950 uppercase tracking-wider">
                   Update Estate Wi-Fi Credentials
                 </span>
-                <span className="text-[11px] text-gray-500">
-                  Updates QR code and printable standees live
-                </span>
+                <button
+                  type="button"
+                  disabled={!wifiDirty || wifiSaving || !wifiSsid.trim()}
+                  onClick={() => void saveWifi()}
+                  className="min-h-[36px] rounded-xl bg-forest-900 px-3 text-xs font-bold text-white disabled:opacity-40"
+                >
+                  {wifiSaving ? 'Saving…' : wifiDirty ? 'Save Wi-Fi' : 'Saved'}
+                </button>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                  <label className="block text-xs font-bold text-forest-800 mb-1">
+                  <label htmlFor="wifi-ssid" className="block text-xs font-bold text-forest-800 mb-1">
                     Network SSID (Name):
                   </label>
                   <input
                     type="text"
+                    id="wifi-ssid"
                     value={wifiSsid}
                     onChange={(e) => setWifiSsid(e.target.value)}
                     className="w-full px-3 py-2 text-xs font-mono bg-sand-50 border border-sand-300 rounded-xl focus:bg-white focus:outline-none focus:ring-1 focus:ring-forest-800"
@@ -1237,11 +1305,12 @@ export default function InRoomQRHub({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-forest-800 mb-1">
+                  <label htmlFor="wifi-pass" className="block text-xs font-bold text-forest-800 mb-1">
                     Password:
                   </label>
                   <input
                     type="text"
+                    id="wifi-pass"
                     value={wifiPassword}
                     onChange={(e) => setWifiPassword(e.target.value)}
                     className="w-full px-3 py-2 text-xs font-mono bg-sand-50 border border-sand-300 rounded-xl focus:bg-white focus:outline-none focus:ring-1 focus:ring-forest-800"
@@ -1249,10 +1318,11 @@ export default function InRoomQRHub({
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-forest-800 mb-1">
+                  <label htmlFor="wifi-sec" className="block text-xs font-bold text-forest-800 mb-1">
                     Security Protocol:
                   </label>
                   <select
+                    id="wifi-sec"
                     value={wifiSecurity}
                     onChange={(e) => setWifiSecurity(e.target.value)}
                     className="w-full px-3 py-2 text-xs font-mono bg-sand-50 border border-sand-300 rounded-xl focus:bg-white focus:outline-none focus:ring-1 focus:ring-forest-800"

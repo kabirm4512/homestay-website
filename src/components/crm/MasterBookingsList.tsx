@@ -597,7 +597,7 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                       <button
                         onClick={() => setAddingTo(b)}
                         className="px-3 py-1.5 rounded-xl text-xs font-bold text-[#142820] bg-amber-50 hover:bg-amber-100 border border-amber-300 transition-colors flex items-center space-x-1 cursor-pointer"
-                        title="Add food, a transfer, a rental or a celebration to this bill"
+                        title="Add food, a transfer, a rental or an add-on (celebration, room heater…) to this bill"
                       >
                         <Plus className="w-3.5 h-3.5" />
                         <span>Add to bill</span>

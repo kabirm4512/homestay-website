@@ -46,7 +46,79 @@ const ist = (iso?: string) => {
   return d && !Number.isNaN(d.getTime()) ? todayInIST(d) : '';
 };
 
-export async function buildCashbook(opts: { from: string; to: string; onlyStaffId?: string }): Promise<{ managers: ManagerCashbook[]; totals: { collections: number; expenses: number; cashInHand: number } }> {
+/** One expense in the team view (what every manager may see of the others: no bill photos, no collections). */
+export interface TeamExpenseEntry {
+  id: string;
+  staffId: string;
+  name: string;
+  amount: number;
+  method: PaymentMethod;
+  date: string;
+  signedAt: string;
+  label: string;
+  category: string;
+  detail?: string;
+  status: 'live' | 'void';
+  voidReason?: string;
+}
+export interface TeamExpenses {
+  /** Live (not voided) expenses in the period, all managers. */
+  total: number;
+  count: number;
+  managers: { staffId: string; name: string; role: string; total: number; count: number }[];
+  entries: TeamExpenseEntry[];
+}
+
+/** Every manager's expenses in the period: a total per person and all the individual entries. */
+export function teamExpenses(expenses: Expense[], staff: { id: string; fullName: string; role: string }[], from: string, to: string): TeamExpenses {
+  const people = new Map<string, TeamExpenses['managers'][number]>();
+  const entries: TeamExpenseEntry[] = [];
+  for (const e of expenses) {
+    if (!e.loggedById || e.expenseDate < from || e.expenseDate > to) continue;
+    const s = staff.find((x) => x.id === e.loggedById);
+    const name = s?.fullName || e.loggedByName || 'Unknown';
+    const live = e.status !== 'void';
+    let p = people.get(e.loggedById);
+    if (!p) {
+      p = { staffId: e.loggedById, name, role: s?.role || 'unknown', total: 0, count: 0 };
+      people.set(e.loggedById, p);
+    }
+    if (live) {
+      p.total = roundMoney(p.total + e.amount);
+      p.count += 1;
+    }
+    entries.push({
+      id: e.id,
+      staffId: e.loggedById,
+      name,
+      amount: e.amount,
+      method: e.paymentMethod,
+      date: e.expenseDate,
+      signedAt: e.signedOffAt || e.createdAt,
+      label: e.subTag || e.description,
+      category: e.masterCategory,
+      detail: [e.vendorPayee, e.description !== e.subTag ? e.description : ''].filter(Boolean).join(' · ') || undefined,
+      status: live ? 'live' : 'void',
+      voidReason: e.voidReason,
+    });
+  }
+  const managers = Array.from(people.values()).sort((a, b) => b.total - a.total || a.name.localeCompare(b.name));
+  entries.sort((x, y) => (y.signedAt || '').localeCompare(x.signedAt || ''));
+  return {
+    total: roundMoney(managers.reduce((t, m) => t + m.total, 0)),
+    count: managers.reduce((t, m) => t + m.count, 0),
+    managers,
+    entries: entries.slice(0, 500),
+  };
+}
+
+export async function buildCashbook(opts: {
+  from: string;
+  to: string;
+  onlyStaffId?: string;
+  /** Also every manager's expenses for the period (total per person + all entries). */
+  withTeamExpenses?: boolean;
+}): Promise<{ managers: ManagerCashbook[]; totals: { collections: number; expenses: number; cashInHand: number }; team?: TeamExpenses }> {
   const [folios, expenses, staff] = await Promise.all([
     listRecords<GuestFolio>('folios', { limit: 5000 }),
     listRecords<Expense>('expenses', { limit: 5000 }),
@@ -149,5 +221,5 @@ export async function buildCashbook(opts: { from: string; to: string; onlyStaffI
     }),
     { collections: 0, expenses: 0, cashInHand: 0 }
   );
-  return { managers, totals };
+  return { managers, totals, ...(opts.withTeamExpenses ? { team: teamExpenses(expenses, staff, opts.from, opts.to) } : {}) };
 }

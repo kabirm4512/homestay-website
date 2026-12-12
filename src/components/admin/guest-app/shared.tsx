@@ -172,3 +172,25 @@ export function NullableNumber({ id, value, onChange, step = 'any', placeholder 
     />
   );
 }
+
+/** "18:00, 19:30" ⇄ ['18:00', '19:30'] (kept as typed until it parses). */
+export function SlotsField({ id, value, onChange }: { id: string; value: string[]; onChange: (v: string[]) => void }) {
+  const [text, setText] = useState(value.join(', '));
+  useEffect(() => setText((t) => (t.split(/[,\s]+/).filter(Boolean).join(',') === value.join(',') ? t : value.join(', '))), [value]);
+  return (
+    <input
+      id={id}
+      className={inputCls}
+      value={text}
+      placeholder="18:00, 19:00, 20:00"
+      onChange={(e) => {
+        setText(e.target.value);
+        const slots = e.target.value
+          .split(/[,\s]+/)
+          .map((s) => s.trim())
+          .filter((s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s));
+        onChange(Array.from(new Set(slots)).sort());
+      }}
+    />
+  );
+}

@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BellRing, Car, Clock, Gift, Printer, UtensilsCrossed } from 'lucide-react';
+import { BellRing, Car, Clock, Gift, Printer, Sparkles, UtensilsCrossed } from 'lucide-react';
 import Sheet from './Sheet';
 import StatusChip from './StatusChip';
 import { useLang, useT } from './I18n';
@@ -13,7 +13,7 @@ import type { ChipTone } from '@/lib/stay/status';
 
 export interface TimelineView {
   id: string;
-  kind: 'food' | 'celebration' | 'ride' | 'request';
+  kind: 'food' | 'celebration' | 'addon' | 'ride' | 'request';
   title: string;
   at: string;
   when?: string;
@@ -41,7 +41,7 @@ export interface BillView {
   balance: number;
 }
 
-const KIND_ICON = { food: UtensilsCrossed, celebration: Gift, ride: Car, request: BellRing };
+const KIND_ICON = { food: UtensilsCrossed, celebration: Gift, addon: Sparkles, ride: Car, request: BellRing };
 
 /** My Stay: the Orders timeline and the Room / Services bills (print or save as PDF). */
 export default function MyStayView({

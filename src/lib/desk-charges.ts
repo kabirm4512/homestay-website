@@ -2,7 +2,7 @@ import type { CRMBooking, StaffRole } from '@/types/crm';
 
 /**
  * Items a manager adds to a guest's bill from the CRM (food, transfers, rentals,
- * celebrations). They go through the same server path as the guest's own orders, so
+ * celebrations and other catalogue add-ons). They go through the same server path as the guest's own orders, so
  * prices always come from the live catalogue; these are the extra desk rules.
  */
 
@@ -36,7 +36,8 @@ export type DeskItemInput =
       /** A food bill at checkout for food already served: billed, not sent to the kitchen. */
       manualBill?: boolean;
     }
-  | { kind: 'celebration'; bookingId: string; celebrationId: string; notes?: string }
+  /** A catalogue add-on (celebration, room heater…); quantity is units, or nights for a per-night item. */
+  | { kind: 'celebration'; bookingId: string; celebrationId: string; quantity?: number; notes?: string }
   | {
       kind: 'transfer';
       bookingId: string;
@@ -72,7 +73,10 @@ export function deskItemRequest(input: DeskItemInput): { url: string; body: Reco
         },
       };
     case 'celebration':
-      return { url: '/api/orders', body: { type: 'special_request', bookingId: input.bookingId, celebrationId: input.celebrationId, notes: input.notes || undefined } };
+      return {
+        url: '/api/orders',
+        body: { type: 'special_request', bookingId: input.bookingId, celebrationId: input.celebrationId, quantity: input.quantity && input.quantity > 1 ? input.quantity : undefined, notes: input.notes || undefined },
+      };
     case 'transfer':
       return {
         url: '/api/guest/transport',

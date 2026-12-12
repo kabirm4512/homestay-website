@@ -70,6 +70,7 @@ export default function KitchenPortal({ initialTab = 'orders' }: KitchenPortalPr
   const isOrderCelebration = (ord: FoodOrder) => {
     return Boolean(
       ord.orderNumber?.startsWith('CEL-') ||
+      ord.orderNumber?.startsWith('ADD-') ||
       ord.specialInstructions?.toLowerCase().includes('celebration') ||
       ord.specialInstructions?.includes('🎉') ||
       ord.items?.some(

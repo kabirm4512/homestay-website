@@ -130,77 +130,48 @@ export default function FinancialLedger() {
 
   return (
     <div className="space-y-6">
-      <DayCloseCard showToast={showToast} />
-
-      {/* Header Bar */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-sand-200 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-center space-x-3">
-            <div className="w-12 h-12 rounded-2xl bg-forest-900 text-sand-200 flex items-center justify-center font-bold shadow-xs shrink-0">
-              <Receipt className="w-6 h-6" />
+      {/* Header: title + sections */}
+      <div className="overflow-hidden rounded-3xl bg-[#142820] text-white shadow-sm">
+        <div className="flex flex-col gap-4 p-5 sm:p-6 lg:flex-row lg:items-end lg:justify-between">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#C5A059]/15 text-[#C5A059] ring-1 ring-[#C5A059]/30">
+              <Receipt className="h-6 w-6" />
             </div>
             <div>
-              <div className="flex items-center space-x-2">
-                <h2 className="font-serif font-bold text-xl text-forest-950">
-                  Financial Ledger & Profitability
-                </h2>
-                <span className="text-[10px] bg-emerald-100 text-emerald-900 border border-emerald-300 font-extrabold uppercase px-2 py-0.5 rounded-full">
-                  Admin Master View
-                </span>
-              </div>
-              <p className="text-xs text-forest-700 mt-0.5">
-                Unified guest folios, expense logging, daily cash reconciliation & net margin.
-              </p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#C5A059]">Admin · Ledger</p>
+              <h2 className="font-serif text-2xl font-bold leading-tight">Financials &amp; P&amp;L</h2>
+              <p className="mt-0.5 text-xs text-white/65">Profit, cash, bills and expenses in one place.</p>
             </div>
           </div>
-
-          {/* Sub-Tab Navigation */}
-          <div className="flex items-center space-x-1.5 bg-sand-100/80 p-1.5 rounded-2xl self-start sm:self-auto">
-            <button
-              onClick={() => setActiveTab('cashbook')}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                activeTab === 'cashbook' ? 'bg-forest-900 text-white shadow-xs' : 'text-forest-700 hover:text-forest-950'
-              }`}
-            >
-              <Building className="w-3.5 h-3.5" />
-              <span>Manager cash book</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('analytics')}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                activeTab === 'analytics'
-                  ? 'bg-forest-900 text-white shadow-xs'
-                  : 'text-forest-700 hover:text-forest-950'
-              }`}
-            >
-              <TrendingUp className="w-3.5 h-3.5" />
-              <span>Dashboard</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('folios')}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                activeTab === 'folios'
-                  ? 'bg-forest-900 text-white shadow-xs'
-                  : 'text-forest-700 hover:text-forest-950'
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Unified Folios ({folios.length})</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('expenses')}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center space-x-1.5 ${
-                activeTab === 'expenses'
-                  ? 'bg-forest-900 text-white shadow-xs'
-                  : 'text-forest-700 hover:text-forest-950'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Expense Logger ({expenses.length})</span>
-            </button>
-          </div>
+          <nav className="-mx-1 flex gap-1 overflow-x-auto rounded-2xl bg-white/[0.06] p-1 ring-1 ring-white/10" aria-label="Ledger sections">
+            {(
+              [
+                ['analytics', 'Dashboard', TrendingUp, null],
+                ['cashbook', 'Manager cash book', Building, null],
+                ['folios', 'Guest bills', FileText, folios.length],
+                ['expenses', 'Expenses', CreditCard, expenses.length],
+              ] as const
+            ).map(([key, label, Icon, count]) => (
+              <button
+                key={key}
+                onClick={() => setActiveTab(key)}
+                aria-current={activeTab === key ? 'page' : undefined}
+                className={`flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold transition ${
+                  activeTab === key ? 'bg-[#C5A059] text-[#142820] shadow-sm' : 'text-white/75 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                <span>{label}</span>
+                {count !== null && (
+                  <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${activeTab === key ? 'bg-[#142820]/15' : 'bg-white/10'}`}>{count}</span>
+                )}
+              </button>
+            ))}
+          </nav>
         </div>
       </div>
+
+      <DayCloseCard showToast={showToast} />
 
       {activeTab === 'cashbook' && <ManagerCashbook />}
 

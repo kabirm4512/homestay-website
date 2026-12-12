@@ -123,9 +123,9 @@ run('Guest app: requests (integration)', () => {
 
   it('a booking can hold at most 10 open requests', async () => {
     const { guest } = await guestIn('in_house');
-    const ten = ['rq-room-cleaning', 'rq-washroom-cleaning', 'rq-linen-change', 'rq-extra-blanket', 'rq-extra-pillow', 'rq-room-heater', 'rq-hot-water', 'rq-electricity', 'rq-wifi', 'rq-tv'];
+    const ten = ['rq-room-cleaning', 'rq-washroom-cleaning', 'rq-linen-change', 'rq-extra-blanket', 'rq-extra-pillow', 'rq-hot-water', 'rq-electricity', 'rq-wifi', 'rq-tv', 'rq-call-me'];
     expect((await guest.req('/api/stay/requests', { method: 'POST', body: { typeIds: ten, when: 'now' } })).status).toBe(201);
-    const more = await guest.req('/api/stay/requests', { method: 'POST', body: { typeIds: ['rq-call-me'], when: 'now' } });
+    const more = await guest.req('/api/stay/requests', { method: 'POST', body: { typeIds: ['rq-luggage'], when: 'now' } });
     expect(more.status).toBe(429);
     expect(more.json.code).toBe('TOO_MANY_REQUESTS');
   });

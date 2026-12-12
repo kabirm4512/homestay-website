@@ -5,7 +5,7 @@ import { getStaff, requireStaff, ROLES, type StaffContext } from '@/lib/server/a
 import { getGuestBooking } from '@/lib/server/auth/guest-session';
 import { getCrmBooking, rowToGuestBooking } from '@/lib/server/repos/bookings';
 import { getRecord, listRecords, upsertRecord } from '@/lib/server/repos/records';
-import { folioForGuest, ordersForGuest, placeCelebration, placeFoodOrder } from '@/lib/server/guest-services';
+import { folioForGuest, ordersForGuest, placeAddon, placeFoodOrder } from '@/lib/server/guest-services';
 import { audit } from '@/lib/server/audit';
 import { setLinkedChargeStatus } from '@/lib/server/folio-store';
 import type { StaffAlert } from '@/lib/server/alerts';
@@ -77,6 +77,8 @@ const Order = z.object({
     .max(40)
     .optional(),
   celebrationId: z.string().max(100).optional(),
+  /** Add-ons: units, or nights for a per-night add-on (capped by the stay length on the server). */
+  quantity: z.number().int().min(1).max(60).optional(),
   notes: z.string().max(500).optional(),
   /** Desk only: a food bill at checkout for food already served (see placeFoodOrder). */
   manualBill: z.boolean().optional(),
@@ -96,8 +98,8 @@ export const POST = handler('orders.create', async (request: Request) => {
   const ip = clientIp(request);
 
   if (body.type === 'special_request') {
-    if (!body.celebrationId) throw new HttpError(400, 'Please choose a celebration option.');
-    const result = await placeCelebration({ booking, celebrationId: body.celebrationId, notes: body.notes, actor, ip, staff });
+    if (!body.celebrationId) throw new HttpError(400, 'Please choose an add-on.');
+    const result = await placeAddon({ booking, addonId: body.celebrationId, quantity: body.quantity, notes: body.notes, actor, ip, staff });
     return ok(result, { status: 201 });
   }
   if (!body.items || body.items.length === 0) throw new HttpError(400, 'Your order is empty.');

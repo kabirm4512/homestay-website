@@ -1,6 +1,7 @@
 import type { CRMBooking, FolioCharge, GuestFolio, MealPlan } from '@/types/crm';
 import { DEFAULT_GST_CONFIG, GstConfig, roundMoney } from './gst';
 import { chargeTax } from './folio';
+import { isAddonOrderId } from './addon-catalog';
 
 /**
  * Splits a stay's folio into the two bills a guest sees:
@@ -23,7 +24,7 @@ export const SERVICE_GROUP_NAMES: Record<ServiceGroup, string> = {
   food: 'Food orders',
   transfers: 'Transfers',
   rentals: 'Vehicle rentals',
-  special: 'Special requests & celebrations',
+  special: 'Celebrations & add-ons',
   other: 'Other services',
 };
 
@@ -49,7 +50,7 @@ export interface GuestBill {
 }
 
 function isCelebration(c: FolioCharge): boolean {
-  return (c.sourceReferenceId || '').startsWith('ord-cel-') || /celebration/i.test(c.title) || c.title.includes('🎉');
+  return isAddonOrderId(c.sourceReferenceId) || /celebration|^add-on:/i.test(c.title) || c.title.includes('🎉');
 }
 
 export function serviceGroup(c: FolioCharge): ServiceGroup {

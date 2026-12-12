@@ -70,7 +70,10 @@ run('Guest app: My Stay and feedback (integration)', () => {
     expect(page.text).toContain(`2× ${dish.name}`);
     expect(page.text).toContain('orderStatus.awaiting'); // chip key in the page data
     const bill = await guest.req('/stay/me?view=bill');
-    expect(bill.text).toContain('Awaiting confirmation (not billed)'); // the print page lists it separately
+    // Receipts are drawn in the browser from the bill data: the unconfirmed order is there as a
+    // pending line (printed under "Awaiting confirmation – not billed").
+    expect(bill.text).toMatch(/pendingLines[^\]]*\{/);
+    expect(bill.text).toContain(dish.name);
   });
 
   it('feedback saves for every rating; the Google link is the same for 1 star and 5; low ratings alert the owner', async () => {

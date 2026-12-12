@@ -2,10 +2,9 @@
 
 import { useEffect, useState } from 'react';
 import { Car, ChevronDown, ChevronRight, Gift, Smartphone } from 'lucide-react';
-import { Field, ImageListField, inputCls, SaveBar, textareaCls, useGuestAppSection } from './shared';
-import { CELEBRATION_OPTIONS } from '@/lib/celebrations';
+import { Field, ImageListField, inputCls, SaveBar, SlotsField, textareaCls, useGuestAppSection } from './shared';
 import { rideDateRule } from '@/lib/stay/offers';
-import { DEFAULT_CELEBRATION_PRESENTATION, OfferPresentation, OffersSettings, RideDateRule, RidePresentation } from '@/lib/stay/settings';
+import { OfferPresentation, OffersSettings, RideDateRule, RidePresentation } from '@/lib/stay/settings';
 import type { TransferRoute } from '@/types/crm';
 
 const TIERS = [
@@ -15,28 +14,6 @@ const TIERS = [
 ] as const;
 const RULE_LABEL: Record<RideDateRule, string> = { arrival_day: 'Arrival day (pickup)', departure_day: 'Departure day (drop)', during_stay: 'Any day of the stay' };
 const inr = (n: number) => `₹${n.toLocaleString('en-IN')}`;
-
-/** "18:00, 19:30" ⇄ ['18:00', '19:30'] (kept as typed until it parses). */
-function SlotsField({ id, value, onChange }: { id: string; value: string[]; onChange: (v: string[]) => void }) {
-  const [text, setText] = useState(value.join(', '));
-  useEffect(() => setText((t) => (t.split(/[,\s]+/).filter(Boolean).join(',') === value.join(',') ? t : value.join(', '))), [value]);
-  return (
-    <input
-      id={id}
-      className={inputCls}
-      value={text}
-      placeholder="18:00, 19:00, 20:00"
-      onChange={(e) => {
-        setText(e.target.value);
-        const slots = e.target.value
-          .split(/[,\s]+/)
-          .map((s) => s.trim())
-          .filter((s) => /^([01]\d|2[0-3]):[0-5]\d$/.test(s));
-        onChange(Array.from(new Set(slots)).sort());
-      }}
-    />
-  );
-}
 
 function PresentationFields({
   id,
@@ -88,7 +65,7 @@ function PresentationFields({
 }
 
 /**
- * Dine-in Menu & Add-ons → how celebrations and cabs appear in the guest app: images,
+ * Dine-in Menu & Add-ons → how cabs appear in the guest app: images,
  * description, terms, original price, time slots, lead time, published and order. Prices and
  * routes stay where they are (the catalogue); this only changes how they are shown and booked.
  */
@@ -105,9 +82,6 @@ export default function AdminOffersPresentation() {
   if (error) return <p className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800">{error}</p>;
   if (!draft) return <div className="h-32 animate-pulse rounded-3xl bg-sand-100" aria-hidden />;
 
-  const celebration = (id: string, i: number): OfferPresentation => draft.celebrations[id] || { ...DEFAULT_CELEBRATION_PRESENTATION, sortOrder: i };
-  const setCelebration = (id: string, i: number, patch: Partial<OfferPresentation>) =>
-    setDraft({ ...draft, celebrations: { ...draft.celebrations, [id]: { ...celebration(id, i), ...patch } } });
   const setRide = (tier: (typeof TIERS)[number][0], patch: Partial<RidePresentation>) => setDraft({ ...draft, rides: { ...draft.rides, [tier]: { ...draft.rides[tier], ...patch } } });
   const head = (key: string, Icon: typeof Gift, title: string, sub: string, published: boolean, onPublished: (v: boolean) => void, sortOrder: number, onSort: (v: number) => void) => (
     <div className="flex flex-wrap items-center gap-2 p-3">
@@ -131,23 +105,14 @@ export default function AdminOffersPresentation() {
     <section className="mt-6 space-y-3 rounded-3xl border border-[#E5DEC9] bg-white p-5 shadow-xs" aria-labelledby="ga-offers">
       <div>
         <h3 id="ga-offers" className="flex items-center gap-2 font-serif text-lg font-bold text-[#142820]">
-          <Smartphone className="h-5 w-5 text-[#C5A059]" /> Guest app: celebrations and cabs
+          <Smartphone className="h-5 w-5 text-[#C5A059]" /> Guest app: cabs
         </h3>
         <p className="text-xs text-forest-600">How these add-ons appear and can be booked in the guest app. Prices and routes are unchanged: they come from the catalogue.</p>
       </div>
 
-      <h4 className="pt-2 text-xs font-bold uppercase tracking-wider text-forest-600">Celebrations</h4>
-      <ul className="space-y-2">
-        {CELEBRATION_OPTIONS.map((c, i) => {
-          const p = celebration(c.id, i);
-          return (
-            <li key={c.id} className="rounded-2xl border border-sand-200">
-              {head(`cel-${c.id}`, Gift, c.title, inr(c.price), p.published, (published) => setCelebration(c.id, i, { published }), p.sortOrder, (sortOrder) => setCelebration(c.id, i, { sortOrder }))}
-              {open === `cel-${c.id}` && <PresentationFields id={`cel-${c.id}`} p={p} withPrice onChange={(patch) => setCelebration(c.id, i, patch)} />}
-            </li>
-          );
-        })}
-      </ul>
+      <p className="rounded-2xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+        Celebrations, the room heater and other add-ons (price, photos, text, times, published) are edited in Dine-in Menu &amp; Add-ons → <b>Add-ons</b>.
+      </p>
 
       <h4 className="pt-2 text-xs font-bold uppercase tracking-wider text-forest-600">Cabs by vehicle</h4>
       <ul className="space-y-2">

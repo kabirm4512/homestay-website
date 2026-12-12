@@ -1,15 +1,18 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Wallet, ArrowDownLeft, ArrowUpRight, Download, RefreshCw, ChevronDown, ChevronUp, Receipt, ShieldCheck } from 'lucide-react';
+import { Wallet, ArrowDownLeft, ArrowUpRight, Download, RefreshCw, ChevronDown, ChevronUp, Receipt, ShieldCheck, Users } from 'lucide-react';
+import { EXPENSE_CATEGORY_LABELS } from '@/lib/expense-client';
 import { useCRM } from '@/context/CRMContext';
 import { addCalendarDays, todayInIST } from '@/lib/tariff-calculator';
-import type { PaymentMethod } from '@/types/crm';
+import type { ExpenseMasterCategory, PaymentMethod } from '@/types/crm';
 
 /**
  * Manager cash book. Every collection and expense is signed by the manager who recorded it
  * (account + server time). Cash in hand = collected − paid out (all methods, all time,
- * voided entries excluded). Admins see every manager; a manager sees only themselves.
+ * voided entries excluded). Admins see every manager; a manager sees their own book, plus
+ * "Team expenses": every manager's expense total for the period and, on request, all their
+ * individual expense entries.
  */
 
 interface Entry {
@@ -37,6 +40,13 @@ interface Book {
   entries: Entry[];
 }
 
+interface TeamExpenses {
+  total: number;
+  count: number;
+  managers: { staffId: string; name: string; role: string; total: number; count: number }[];
+  entries: { id: string; staffId: string; name: string; amount: number; method: PaymentMethod; date: string; signedAt: string; label: string; category: string; detail?: string; status: 'live' | 'void'; voidReason?: string }[];
+}
+
 const inr = (n: number) => `₹${(Math.round(n * 100) / 100).toLocaleString('en-IN')}`;
 const METHOD_LABEL: Record<PaymentMethod, string> = { cash: 'Cash', upi: 'UPI', bank_transfer: 'Bank', card: 'Card' };
 const when = (iso: string) =>
@@ -51,7 +61,9 @@ export default function ManagerCashbook() {
   const [preset, setPreset] = useState<Preset>('today');
   const [from, setFrom] = useState(today);
   const [to, setTo] = useState(today);
-  const [data, setData] = useState<{ managers: Book[]; totals: { collections: number; expenses: number; cashInHand: number } } | null>(null);
+  const [data, setData] = useState<{ managers: Book[]; totals: { collections: number; expenses: number; cashInHand: number }; team?: TeamExpenses } | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const [who, setWho] = useState<string>('all');
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [open, setOpen] = useState<string | null>(null);
   const [voiding, setVoiding] = useState<Entry | null>(null);
@@ -70,7 +82,7 @@ export default function ManagerCashbook() {
       const res = await fetch(`/api/cashbook?from=${from}&to=${to}`, { cache: 'no-store' });
       const json = await res.json().catch(() => null);
       if (!res.ok || !json?.success) throw new Error(json?.error || 'Could not load');
-      setData({ managers: json.managers, totals: json.totals });
+      setData({ managers: json.managers, totals: json.totals, team: json.team });
       setStatus('ready');
     } catch {
       setStatus((s) => (s === 'ready' ? 'ready' : 'error'));
@@ -299,8 +311,147 @@ export default function ManagerCashbook() {
               );
             })}
           </div>
+
+          {data.team && <TeamExpensesCard team={data.team} meId={currentUser?.id} isAdmin={isAdmin} showAll={showAll} setShowAll={setShowAll} who={who} setWho={setWho} />}
         </>
       )}
     </div>
+  );
+}
+
+/** Every manager's expenses for the period: a bar per manager, the team total, and all entries on request. */
+function TeamExpensesCard({
+  team,
+  meId,
+  isAdmin,
+  showAll,
+  setShowAll,
+  who,
+  setWho,
+}: {
+  team: TeamExpenses;
+  meId?: string;
+  isAdmin: boolean;
+  showAll: boolean;
+  setShowAll: (v: boolean) => void;
+  who: string;
+  setWho: (v: string) => void;
+}) {
+  const max = Math.max(1, ...team.managers.map((m) => m.total));
+  const shown = team.entries.filter((e) => who === 'all' || e.staffId === who);
+  return (
+    <section className="bg-white rounded-3xl border border-sand-200 p-4 sm:p-5 space-y-4" aria-labelledby="team-expenses">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="w-10 h-10 rounded-2xl bg-rose-50 text-rose-700 flex items-center justify-center">
+            <Users className="w-5 h-5" />
+          </div>
+          <div>
+            <h3 id="team-expenses" className="font-serif font-bold text-lg text-forest-950">
+              Team expenses
+            </h3>
+            <p className="text-[11px] text-forest-600">{isAdmin ? 'Every manager’s expenses in this period.' : 'What each manager paid out in this period, including you.'}</p>
+          </div>
+        </div>
+        <div className="text-right">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-forest-600">Team total</div>
+          <div className="text-2xl font-serif font-bold text-rose-700">{inr(team.total)}</div>
+          <div className="text-[10px] text-forest-500">
+            {team.count} expense{team.count === 1 ? '' : 's'}
+          </div>
+        </div>
+      </div>
+
+      {team.managers.length === 0 ? (
+        <p className="text-xs text-forest-600">No expenses were logged in this period.</p>
+      ) : (
+        <ul className="space-y-2.5">
+          {team.managers.map((m) => {
+            const share = team.total > 0 ? Math.round((m.total / team.total) * 100) : 0;
+            const me = m.staffId === meId;
+            return (
+              <li key={m.staffId} className="grid grid-cols-[minmax(0,9rem)_1fr_auto] sm:grid-cols-[minmax(0,12rem)_1fr_auto] items-center gap-3 text-xs">
+                <span className="truncate font-semibold text-forest-950">
+                  {m.name}
+                  {me && <span className="ml-1.5 rounded-full bg-forest-900 px-1.5 py-0.5 text-[9px] font-bold uppercase text-white">You</span>}
+                </span>
+                <div className="h-2.5 rounded-full bg-sand-100" aria-hidden>
+                  <div className={`h-2.5 rounded-full ${me ? 'bg-rose-500' : 'bg-rose-300'}`} style={{ width: `${(m.total / max) * 100}%` }} />
+                </div>
+                <span className="text-right">
+                  <span className="font-mono font-bold text-forest-950">{inr(m.total)}</span>
+                  <span className="block text-[10px] text-forest-500">
+                    {m.count} · {share}%
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+
+      {team.entries.length > 0 && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => setShowAll(!showAll)}
+            aria-expanded={showAll}
+            className="min-h-[40px] px-3 rounded-xl border border-sand-300 text-xs font-bold text-forest-800 inline-flex items-center gap-1.5"
+          >
+            {showAll ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {showAll ? 'Hide entries' : `View all entries (${team.entries.length})`}
+          </button>
+          {showAll && (
+            <>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show entries for">
+                {[{ staffId: 'all', name: 'Everyone' }, ...team.managers].map((m) => (
+                  <button
+                    key={m.staffId}
+                    type="button"
+                    onClick={() => setWho(m.staffId)}
+                    aria-pressed={who === m.staffId}
+                    className={`min-h-[32px] px-3 rounded-full text-[11px] font-bold border ${who === m.staffId ? 'bg-forest-900 text-white border-forest-900' : 'bg-sand-50 text-forest-800 border-sand-200'}`}
+                  >
+                    {m.name}
+                  </button>
+                ))}
+              </div>
+              <div className="overflow-x-auto rounded-2xl border border-sand-200">
+                <table className="w-full text-xs">
+                  <thead className="bg-sand-50 text-[10px] uppercase tracking-wider text-forest-600">
+                    <tr>
+                      <th scope="col" className="px-3 py-2 text-left font-bold">Date</th>
+                      <th scope="col" className="px-3 py-2 text-left font-bold">Manager</th>
+                      <th scope="col" className="px-3 py-2 text-left font-bold">What</th>
+                      <th scope="col" className="px-3 py-2 text-left font-bold">Paid by</th>
+                      <th scope="col" className="px-3 py-2 text-right font-bold">Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-sand-100">
+                    {shown.map((e) => (
+                      <tr key={e.id} className={e.status === 'void' ? 'opacity-60' : ''}>
+                        <td className="px-3 py-2 whitespace-nowrap text-forest-700">{when(e.signedAt)}</td>
+                        <td className="px-3 py-2 whitespace-nowrap font-semibold text-forest-950">{e.staffId === meId ? 'You' : e.name}</td>
+                        <td className="px-3 py-2 min-w-[12rem]">
+                          <span className={`font-semibold text-forest-950 ${e.status === 'void' ? 'line-through' : ''}`}>{e.label}</span>
+                          <span className="block text-[10px] text-forest-600">
+                            {EXPENSE_CATEGORY_LABELS[e.category as ExpenseMasterCategory] || e.category}
+                            {e.detail ? ` · ${e.detail}` : ''}
+                          </span>
+                          {e.status === 'void' && <span className="block text-[10px] font-bold text-rose-700">Void: {e.voidReason}</span>}
+                        </td>
+                        <td className="px-3 py-2 whitespace-nowrap text-forest-700">{METHOD_LABEL[e.method]}</td>
+                        <td className="px-3 py-2 text-right font-mono font-bold text-rose-700 whitespace-nowrap">−{inr(e.amount)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {team.entries.length >= 500 && <p className="text-[10px] text-forest-500">Showing the latest 500 entries. Choose a shorter period to see older ones.</p>}
+            </>
+          )}
+        </div>
+      )}
+    </section>
   );
 }

@@ -3,24 +3,31 @@ import { listRecords } from '../repos/records';
 import { getGstConfig, getTariffData } from '../repos/settings';
 import { getOffersSettings } from './settings-repo';
 import type { StayContext } from './context';
-import { CELEBRATION_OPTIONS } from '@/lib/celebrations';
+import { getCatalog } from '../catalog';
+import { AddonKind, AddonUnit, bookableNights } from '@/lib/addon-catalog';
 import { transferRate } from '@/lib/transport-pricing';
+import { nightsBetween } from '@/lib/tariff-calculator';
 import { rateForChargeCategory } from '@/lib/gst';
-import { celebrationPresentation, OffersSettings, RideDateRule } from '@/lib/stay/settings';
+import { OffersSettings, RideDateRule } from '@/lib/stay/settings';
 import { bookableDates, DateChoice, rideDateRule, VEHICLE_TIERS, StayVehicleTier, windowDays } from '@/lib/stay/offers';
 
 /**
- * The add-ons the guest app offers: celebrations (catalogue prices from the existing
- * celebration list) and cabs by vehicle class (the existing transfer routes and tier prices).
+ * The add-ons the guest app offers: the published, guest-bookable items of the add-ons
+ * catalogue (celebrations, room extras…) and cabs by vehicle class (the existing transfer routes and tier prices).
  * The owner sets how each looks (photos, text, time slots, lead time, published, order); the
  * server always prices a request again when it is placed.
  */
 
+/** A catalogue add-on the guest can book: a celebration, a room extra (e.g. a heater per night)… */
 export interface CelebrationOffer {
   id: string;
   celebrationId: string;
+  kind: AddonKind;
+  unit: AddonUnit;
   title: string;
   price: number;
+  /** Per-night add-ons: the nights still left in the stay that can be chosen. */
+  nights: string[];
   originalPrice: number | null;
   images: string[];
   description: string;
@@ -72,26 +79,32 @@ export function rideOfferId(tier: StayVehicleTier) {
 
 /** Everything the guest may book now. Celebrations and rides the phase does not allow are left out. */
 export async function loadOfferCatalog(ctx: StayContext, now = Date.now()): Promise<OfferCatalog> {
-  const [settings, routes, tariff, gstConfig] = await Promise.all([getOffersSettings(), listRecords<TransferRoute>('transferRoutes'), getTariffData(), getGstConfig()]);
+  const [settings, routes, tariff, gstConfig, addons] = await Promise.all([getOffersSettings(), listRecords<TransferRoute>('transferRoutes'), getTariffData(), getGstConfig(), getCatalog()]);
   const b = ctx.booking;
   const base = { checkIn: b.checkInDate, checkOut: b.checkOutDate, today: ctx.today, now };
 
   const celebrations: CelebrationOffer[] = ctx.caps.celebrations
-    ? CELEBRATION_OPTIONS.map((c, i) => ({ c, p: celebrationPresentation(settings, c.id, i) }))
-        .filter(({ p }) => p.published)
-        .sort((a, b2) => a.p.sortOrder - b2.p.sortOrder)
-        .map(({ c, p }) => ({
-          id: celebrationOfferId(c.id),
-          celebrationId: c.id,
-          title: c.title,
-          price: c.price,
-          originalPrice: p.originalPrice && p.originalPrice > c.price ? p.originalPrice : null,
-          images: p.images,
-          description: p.description,
-          terms: p.terms,
-          timeSlots: p.timeSlots,
-          leadHours: p.leadHours,
-          maxQuantity: p.maxQuantity,
+    ? addons
+        .filter((a) => a.published && a.guestBookable && a.price > 0)
+        .map((a) => ({
+          id: celebrationOfferId(a.id),
+          celebrationId: a.id,
+          kind: a.kind,
+          unit: a.unit,
+          title: a.title,
+          price: a.price,
+          // A night can be chosen until 10 pm IST that night, less the notice the add-on needs.
+          nights:
+            a.unit === 'per_night'
+              ? bookableNights(b.checkInDate, b.checkOutDate, ctx.today).filter((n) => Date.parse(`${n}T22:00:00+05:30`) - now >= a.leadHours * 3_600_000)
+              : [],
+          originalPrice: a.originalPrice,
+          images: a.images,
+          description: a.description,
+          terms: a.terms,
+          timeSlots: a.timeSlots,
+          leadHours: a.leadHours,
+          maxQuantity: a.unit === 'per_night' ? Math.max(1, nightsBetween(b.checkInDate, b.checkOutDate) || b.totalNights || 1) : a.maxQuantity,
         }))
     : [];
 

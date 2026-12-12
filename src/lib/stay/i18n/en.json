@@ -375,5 +375,16 @@
   "feedback.google": "Share your experience on Google",
   "me.paper": "Receipt printer paper",
   "me.paper58": "58 mm roll",
-  "me.paper80": "80 mm roll"
+  "me.paper80": "80 mm roll",
+  "offers.extras": "Room extras & more",
+  "offers.unit.per_night": "/ night",
+  "offers.unit.per_person": "/ person",
+  "offers.unit.per_day": "/ day",
+  "offers.unit.per_hour": "/ hour",
+  "offer.nights": "Nights",
+  "offer.nightsHint": "Choose the nights you'd like it for.",
+  "offer.nightOf": "Night of {day}",
+  "offer.nightsCount": "{n} night(s)",
+  "offer.noNights": "There are no nights left in your stay for this. Please call us and we'll try to help.",
+  "me.kind.addon": "Add-on"
 }
