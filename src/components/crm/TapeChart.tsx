@@ -36,10 +36,13 @@ import DeskBookingModal, { DeskBookingMode, DeskBookingPrefill } from './tape/De
 import HoldModal from './tape/HoldModal';
 import CheckInModal from './tape/CheckInModal';
 import AddChargeModal from './AddChargeModal';
+import RecordAdvanceModal from './tape/RecordAdvanceModal';
 import GuestAppLinkPanel from './GuestAppLinkPanel';
 import GuestRegistrationsPanel from './GuestRegistrationsPanel';
 import PrintBillModal from './PrintBillModal';
 import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
+import { advanceFromBill, advanceProblem, canRecordAdvance } from '@/lib/booking-advance';
+import { folioForBooking } from '@/lib/folio-links';
 import { blockIsActive, bookingTakesRoom, cellActions, describeHoldExpiry, holdLabel, roomViewLabel, roomViewShort } from '@/lib/tape-rules';
 import type { RoomBlock } from '@/types/crm';
 import { INDIAN_STATES } from '@/lib/booking-id';
@@ -50,6 +53,7 @@ export default function TapeChart() {
   const {
     rooms,
     bookings,
+    folios,
     updateRoomStatus,
     updateGuestPreferences,
     updateBookingGuestDetails,
@@ -78,6 +82,7 @@ export default function TapeChart() {
   const [checkoutBooking, setCheckoutBooking] = useState<CRMBooking | null>(null);
   const [printFor, setPrintFor] = useState<CRMBooking | null>(null);
   const [addingTo, setAddingTo] = useState<CRMBooking | null>(null);
+  const [advanceFor, setAdvanceFor] = useState<CRMBooking | null>(null);
 
   // Date range state: start date for the 10-day viewing window
   const [baseDate, setBaseDate] = useState<Date>(() => {
@@ -953,18 +958,51 @@ export default function TapeChart() {
                       </span>
                     )}
                   </div>
-                  {selectedBooking.advancePaid ? (
-                    <div className="text-emerald-700 font-semibold">
-                      Advance Paid:{' '}
-                      <span className="font-mono font-bold">
-                        ₹{selectedBooking.advancePaid.toLocaleString('en-IN')}
-                      </span>
-                    </div>
-                  ) : (
-                    <span className="text-amber-700 text-[11px] font-medium">
-                      No Advance Recorded
-                    </span>
-                  )}
+                  {(() => {
+                    // Money comes from the bill (the booking's own advance figure is only what was typed at booking).
+                    const bill = folioForBooking(folios, selectedBooking);
+                    const advance = advanceFromBill(bill, selectedBooking);
+                    const paid = bill ? bill.totalPaid : advance;
+                    const open = !advanceProblem(selectedBooking, todayInIST());
+                    const canRecord = canRecordAdvance(currentUser?.role) && open;
+                    return (
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        {advance > 0 ? (
+                          <div className="text-emerald-700 font-semibold">
+                            Advance Paid: <span className="font-mono font-bold">₹{advance.toLocaleString('en-IN')}</span>
+                            {paid > advance + 0.009 && (
+                              <span className="ml-1.5 text-[11px] font-medium">(₹{paid.toLocaleString('en-IN')} paid in all)</span>
+                            )}
+                          </div>
+                        ) : paid > 0 ? (
+                          <div className="text-emerald-700 font-semibold">
+                            Paid: <span className="font-mono font-bold">₹{paid.toLocaleString('en-IN')}</span>
+                          </div>
+                        ) : (
+                          <span className="text-amber-700 text-[11px] font-medium">No Advance Recorded</span>
+                        )}
+                        {bill && bill.balanceDue > 0 && (
+                          <span className="text-[11px] text-rose-700 font-semibold">
+                            Due <span className="font-mono">₹{bill.balanceDue.toLocaleString('en-IN')}</span>
+                          </span>
+                        )}
+                        {canRecord && (
+                          <button
+                            type="button"
+                            onClick={() => setAdvanceFor(selectedBooking)}
+                            className="min-h-[44px] px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-600 text-white font-bold text-[11px] flex items-center gap-1"
+                            title="Record money received for this booking. It is signed with your account and goes into your cash book."
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            {selectedBooking.bookingStatus === 'checked_in' ? 'Record payment' : 'Record advance'}
+                          </button>
+                        )}
+                        {!canRecord && open && isAdmin && (
+                          <span className="text-[10px] text-forest-600">A manager account records advances.</span>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
 
@@ -1440,6 +1478,7 @@ export default function TapeChart() {
       )}
 
       {addingTo && <AddChargeModal booking={addingTo} onClose={() => setAddingTo(null)} />}
+      {advanceFor && <RecordAdvanceModal booking={advanceFor} folio={folioForBooking(folios, advanceFor)} onClose={() => setAdvanceFor(null)} />}
       {printFor && <PrintBillModal booking={printFor} onClose={() => setPrintFor(null)} />}
     </div>
   );

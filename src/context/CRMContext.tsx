@@ -252,6 +252,11 @@ interface CRMContextType {
   createBackdatedBooking: (input: BackdatedBookingInput) => Promise<CRMBooking | null>;
   /** Website requests: record a signed advance before a room is assigned. */
   recordWebAdvance: (webBookingId: string, payment: { amount: number; paymentMethod: PaymentMethod; transactionReference?: string; signOffConfirmed: boolean }) => Promise<boolean>;
+  /** Manager: record a signed advance (or part payment) on an existing desk booking's bill. Server op. */
+  recordBookingAdvance: (
+    bookingId: string,
+    payment: { amount: number; paymentMethod: PaymentMethod; transactionReference?: string; note?: string; signOffConfirmed: boolean }
+  ) => Promise<boolean>;
   /** Room holds (rooms kept off sale for some nights; stored as roomBlocks). */
   roomBlocks: RoomBlock[];
   /** Hold one or more rooms (all or nothing). releaseAfterHours null = until released. */
@@ -1068,6 +1073,15 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
     if (!ok) return false;
     if (json.folio) applyServerRecord('folios', json.folio.id, json.folio);
     showToast(`Advance of ₹${payment.amount.toLocaleString('en-IN')} recorded and signed. It moves to the room bill when a room is assigned.`);
+    return true;
+  };
+
+  const recordBookingAdvance: CRMContextType['recordBookingAdvance'] = async (bookingId, payment) => {
+    const { ok, json } = await postJson(`/api/bookings/${encodeURIComponent(bookingId)}/advance`, payment);
+    if (!ok) return false;
+    if (json.folio) applyServerRecord('folios', json.folio.id, json.folio);
+    if (json.activity) applyServerRecord('activityLogs', json.activity.id, json.activity);
+    showToast(`₹${payment.amount.toLocaleString('en-IN')} recorded on the bill and signed. It is in your cash book.`);
     return true;
   };
 
@@ -2537,6 +2551,7 @@ export function CRMProvider({ children }: { children: React.ReactNode }) {
         deleteBookingAdmin,
         createBackdatedBooking,
         recordWebAdvance,
+        recordBookingAdvance,
         roomBlocks,
         addRoomHold,
         extendRoomHold,

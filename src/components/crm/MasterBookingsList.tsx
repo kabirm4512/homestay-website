@@ -35,6 +35,7 @@ import CheckInModal from './tape/CheckInModal';
 import { canAddDeskCharges, deskChargeProblem } from '@/lib/desk-charges';
 import { todayInIST } from '@/lib/tariff-calculator';
 import { dispatchesForBooking, folioForBooking, ordersForBooking } from '@/lib/folio-links';
+import { advanceFromBill } from '@/lib/booking-advance';
 
 interface MasterBookingsListProps {
   onOpenManualBooking?: () => void;
@@ -511,7 +512,10 @@ export default function MasterBookingsList({ onOpenManualBooking }: MasterBookin
                       ₹{breakdown.totalPaid.toLocaleString('en-IN')}
                     </span>
                     <span className="text-[9px] text-emerald-700">
-                      {b.advancePaid ? `Adv: ₹${b.advancePaid}` : 'No advance'}
+                      {(() => {
+                        const adv = advanceFromBill(folioForBooking(folios, b), b);
+                        return adv > 0 ? `Adv: ₹${adv.toLocaleString('en-IN')}` : 'No advance';
+                      })()}
                     </span>
                   </div>
 

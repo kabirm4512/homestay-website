@@ -1021,7 +1021,7 @@ Wishing you a serene and memorable Himalayan stay!
 
                 {!isManager ? (
                   <p className="sm:col-span-2 text-[11px] text-forest-700 bg-sand-50 border border-sand-200 rounded-xl p-3">
-                    Advances are collections: a manager records and signs them (bookings list → folio → Record advance).
+                    Advances are collections: a manager records and signs them (open the booking on the tape chart → Record advance).
                   </p>
                 ) : (<>
                 <div>

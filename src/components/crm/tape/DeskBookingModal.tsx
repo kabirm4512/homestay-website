@@ -675,7 +675,7 @@ export default function DeskBookingModal({
                   )}
                 </section>
               ) : (
-                <p className="text-[11px] text-forest-600">Advances are recorded and signed by a manager (bookings list → bill → Record advance).</p>
+                <p className="text-[11px] text-forest-600">Advances are recorded and signed by a manager: open the booking on the tape chart → Record advance.</p>
               )}
 
               {problems.length > 0 && (
